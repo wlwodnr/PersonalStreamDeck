@@ -2,6 +2,11 @@ static class Program {
     [STAThread]
     public static int Main(string[] args){
         ApplicationConfiguration.Initialize();
+        if(args.Length==1 && args[0]=="--check"){
+            var dir=Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory,"Checks")).FullName;
+            try{Verify(dir);return 0;}
+            catch(Exception ex){File.WriteAllText(Path.Combine(dir,"failure.txt"),ex.ToString());return 1;}
+        }
         using var mutex=new System.Threading.Mutex(true,"Local\\MercuryDeckPSD",out var first);
         if(!first){MessageBox.Show("이미 실행 중입니다. 작업 표시줄에서 Mercury Deck을 열어 주세요.");return 0;}
         try{
@@ -10,5 +15,146 @@ static class Program {
             Application.Run(editor);
             return 0;
         }catch(Exception ex){MessageBox.Show(ex.Message,"Mercury Deck");return 1;}
+    }
+    static void Verify(string dir){
+        Deck.Folder=dir;
+        static void Check(bool ok){if(!ok)throw new Exception("check failed");}
+        var apps=AppCatalog.Read();
+        var unity=apps.Where(a=>a.Name=="Unity").ToArray();
+        File.WriteAllText(Path.Combine(dir,"apps-count.txt"),$"{apps.Count} total, {apps.Count(a=>a.Removal)} uninstallers, {apps.Sum(a=>a.Aliases.Count)} merged, {unity.Length} Unity");
+        var exe=Environment.ProcessPath!;
+        var clean=AppCatalog.Clean([new("Test","a",exe),new("Test","b",exe),new("Test","c",exe,"-other"),new("Test","d",Path.Combine(dir,"missing.exe"))]);
+        Check(clean.Count==2 && clean[0].Matches(AppCatalog.Prefix+"b"));
+        foreach(var a in unity){
+            using var icon=ShellIcons.Load(a);
+            Check(icon!=null);
+            icon!.Save(Path.Combine(dir,"unity.png"));
+        }
+        apps=apps.Where(a=>!a.Removal).ToList();
+        Check(apps.Count>1);
+        using(var picker=new AppPicker("")){
+            var items=picker.Controls.OfType<AppList>().Single();
+            _=items.Handle;
+            picker.Populate(apps,AppCatalog.Prefix+apps[0].Id);
+            items.SelectedIndex=apps.Count-1;
+            var last=items.GetItemRectangle(items.SelectedIndex);
+            if(last.Bottom>items.ClientSize.Height || items.IndexFromPoint(new(last.X+20,last.Y+20))!=apps.Count-1)
+                throw new Exception($"Scroll failed {last} {items.ClientSize}");
+            items.SelectedIndex=0;
+            Check(items.GetItemRectangle(0).Y==0);
+            Check(picker.Picked==apps[0]);
+            var details=picker.Controls.OfType<AppDetails>().Single();
+            var apply=picker.Controls.OfType<Pill>().Single(b=>b.Text=="선택 적용");
+            var second=items.GetItemRectangle(1);
+            typeof(AppList).GetMethod("OnMouseDown",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
+                .Invoke(items,[new MouseEventArgs(MouseButtons.Left,1,second.X+30,second.Y+30,0)]);
+            Check(picker.Picked==apps[1] && details.DisplayedPath.Length>0 && apply.Enabled);
+            picker.Filter(apps[1].Name);
+            Check(items.Items.Contains(picker.Picked!) && items.Items.Count>0);
+            picker.Filter("");
+            Check(picker.Picked==items.Items[1]);
+            picker.Filter("___no-such-application-___");
+            Check(details.DisplayedPath=="" && picker.Picked==null && !apply.Enabled);
+            if(unity.Length>0){
+                picker.Populate(apps,AppCatalog.Prefix+unity[0].Id);
+                picker.Controls.OfType<TextBox>().Single().Text="Unity";
+                Check(details.DisplayedPath==unity[0].Path);
+                picker.Controls.OfType<TextBox>().Single().Clear();
+                picker.ClientSize=new(1000,735);
+                Check(items.GetItemRectangle(items.SelectedIndex).Bottom<=items.Height);
+                picker.ClientSize=new(1200,800);
+                Snap(picker,"picker");
+                var wait=System.Diagnostics.Stopwatch.StartNew();
+                while(wait.ElapsedMilliseconds<900){Application.DoEvents();System.Threading.Thread.Sleep(15);}
+                Snap(picker,"picker");
+                Check(picker.Picked==unity[0] && picker.SelectedIcon!=null);
+                typeof(Pill).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
+                    .Invoke(apply,[EventArgs.Empty]);
+                Check(picker.DialogResult==DialogResult.OK);
+                using var testEditor=new Editor(new Deck());
+                testEditor.ApplyProgram(picker.Picked!,picker.SelectedIcon);
+                Check(testEditor.display.Data.Profiles[0].Tiles[0].Name=="Unity");
+                testEditor.display.Dispose();
+            }
+        }
+        var deck=new Deck();var p=deck.Profiles[0];
+        p.Tiles[0].Action=1;p.Tiles[0].AppName=apps[0].Name;p.Tiles[0].Target=AppCatalog.Prefix+apps[0].Id;
+        Check(Actions.Validate(p.Tiles[0])==null);
+        Check(Actions.Validate(new Tile{Action=1,Target=Environment.ProcessPath!})==null);
+        for(int c=2;c<=6;c++)for(int r=2;r<=4;r++){
+            p.Columns=c;p.Rows=r;
+            for(int i=0;i<24;i++)p.Tiles[i].Span=i%4;
+            var pages=p.Pages();
+            Check(pages.SelectMany(a=>a).Select(s=>s.Index).Distinct().Count()==24);
+            foreach(var page in pages)foreach(var s in page){
+                Check(new Rectangle(0,0,660,368).Contains(s.Rect));
+                Check(!page.Any(other=>other!=s&&s.Rect.IntersectsWith(other.Rect)));
+            }
+        }
+        deck.Save();deck.Save();
+        Check(Deck.Decode(File.ReadAllText(Deck.FileName)).Encode()==deck.Encode());
+        using var editor=new Editor(new Deck());
+        void Snap(Form f,string file){
+            static void Prepare(Control root){
+                _=root.Handle;
+                foreach(Control child in root.Controls)Prepare(child);
+            }
+            Prepare(f);
+            using var bmp=new Bitmap(f.Width,f.Height);
+            f.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));
+            if(f is AppPicker appPicker){
+                var grid=appPicker.Controls.OfType<AppList>().Single();
+                int border=(f.Width-f.ClientSize.Width)/2;
+                var pos=new Point(grid.Left+border,grid.Top+f.Height-f.ClientSize.Height-border);
+                grid.DrawToBitmap(bmp,new(pos,grid.Size));
+            }
+            bmp.Save(Path.Combine(dir,file+".png"));
+        }
+        Snap(editor,"editor");
+        var view=editor.display;
+        var board=editor.board;
+        void Mouse(string operation,int x,int y){
+            var m=typeof(Board).GetMethod("OnMouse"+operation,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
+            m.Invoke(board,[new MouseEventArgs(MouseButtons.Left,1,x,y,0)]);
+        }
+        Mouse("Down",70,40);Mouse("Move",246,40);Mouse("Up",246,40);
+        Check(view.Data.Profiles[0].Tiles[1].Name=="브라우저");
+        var controls=editor.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<TextBox>()).ToArray();
+        controls[0].Text="테스트";
+        Check(view.Data.Profiles[0].Tiles[1].Name=="테스트");
+        editor.Controls.OfType<Pill>().Single(b=>b.Text=="실행 취소").GetType().GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
+            .Invoke(editor.Controls.OfType<Pill>().Single(b=>b.Text=="실행 취소"),[EventArgs.Empty]);
+        Check(view.Data.Profiles[0].Tiles[1].Name=="브라우저");
+        board.Swap!(0,1);
+        view.Data.Save();
+        Check(Deck.Decode(File.ReadAllText(Deck.FileName)).Profiles[0].Tiles[0].Name=="브라우저");
+        var form=view.Window;form.Bounds=new(1920,0,1024,600);
+        Snap(form,"panel");
+        if(unity.Length>0){
+            board.Pick!(0);
+            var tile=view.Data.Profiles[0].Tiles[0];
+            tile.Style=2;tile.Radius=17;
+            var original=tile with{};
+            editor.ApplyProgram(unity[0]);
+            Check(tile.Name==unity[0].Name && tile.Image!="" && tile.Style==0 && tile.Icon==0 &&
+                tile.Target==AppCatalog.Prefix+unity[0].Id && tile.Radius==17 && tile.Fill==original.Fill);
+            view.Data.Save();
+            Check(Deck.Decode(File.ReadAllText(Deck.FileName)).Profiles[0].Tiles[0]==tile);
+            Snap(form,"app-button");
+            var back=editor.Controls.OfType<Pill>().Single(b=>b.Text=="실행 취소");
+            typeof(Pill).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(back,[EventArgs.Empty]);
+            Check(view.Data.Profiles[0].Tiles[0]==original);
+            editor.ApplyProgram(new InstalledApp("Unity","",unity[0].Path));
+            Check(view.Data.Profiles[0].Tiles[0].Image!="" && view.Data.Profiles[0].Tiles[0].Target==unity[0].Path);
+        }
+        void Contact(int msg,int x,int y)=>form.HandleContact(msg,7,8192,form.PointToScreen(new Point(x,y)));
+        Contact(582,708,190);Contact(581,490,190);Contact(583,390,190);
+        Check(view.Current==1);
+        Contact(582,490,210);Contact(583,490,210);Check(view.Current==1);
+        Contact(582,390,550);Contact(583,630,550);Check(view.Current==0);
+        Contact(582,295,542);Contact(583,295,542);Check(view.Pages[0]==1);
+        Contact(582,45,542);Contact(583,45,542);Check(view.Pages[0]==0);
+        view.Dispose();
+        File.WriteAllText(Path.Combine(dir,"ok.txt"),"passed");
     }
 }
