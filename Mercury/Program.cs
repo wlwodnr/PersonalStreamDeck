@@ -12,6 +12,7 @@ static class Program {
         try{
             var deck=File.Exists(Deck.FileName)?Deck.Decode(File.ReadAllText(Deck.FileName)):new Deck();
             using var editor=new Editor(deck);
+            if(args is ["--use"])editor.Shown+=(_,_)=>editor.ToggleMode();
             Application.Run(editor);
             return 0;
         }catch(Exception ex){MessageBox.Show(ex.Message,"Mercury Deck");return 1;}
@@ -146,6 +147,13 @@ static class Program {
         view.Data.Save();
         Check(Deck.Decode(File.ReadAllText(Deck.FileName)).Profiles[0].Tiles[0].Name=="브라우저");
         var form=view.Window;form.Bounds=new(1920,0,1024,600);
+        using var sensors=new Telemetry();
+        sensors.Read();System.Threading.Thread.Sleep(240);
+        var sample=sensors.Read();
+        Check(sample.Cpu is >=0 and <=100 && sample.Ram is >=0 and <=100);
+        view.widgets.Record(sample);
+        var volume=view.widgets.ReadVolume();
+        File.WriteAllText(Path.Combine(dir,"metrics.txt"),$"{sample} volume={volume}");
         Snap(form,"panel");
         if(unity.Length>0){
             board.Pick!(0);
@@ -165,12 +173,23 @@ static class Program {
             Check(view.Data.Profiles[0].Tiles[0].Image!="" && view.Data.Profiles[0].Tiles[0].Target==unity[0].Path);
         }
         void Contact(int msg,int x,int y)=>form.HandleContact(msg,7,8192,form.PointToScreen(new Point(x,y)));
+        Check(Deck.Decode("{}").Layout.SequenceEqual(PanelLayout.Defaults));
+        Check(Widgets.VolumeAt(72)==0&&Widgets.VolumeAt(167)==50&&Widgets.VolumeAt(256)==100);
+        Check(view.Editing);
+        Contact(582,220,455);Contact(581,112,455);Contact(583,82,455);
+        Check(view.Current==0&&!view.widgets.Sliding);
+        for(int i=0;i<65;i++)view.widgets.Record(sample with{Gpu=40+(int)(20*Math.Sin(i/5d))});
+        Contact(582,678,80);Contact(583,678,80);Check(view.widgets.Details==1);
+        Snap(form,"graph-test");
+        Contact(582,460,80);Contact(583,460,80);Check(view.widgets.Details==0);
+        Contact(582,964,180);Contact(583,964,180);Check(view.widgets.Details==-1);
         Contact(582,708,190);Contact(581,490,190);Contact(583,390,190);
         Check(view.Current==1);
         Contact(582,490,210);Contact(583,490,210);Check(view.Current==1);
         Contact(582,390,550);Contact(583,630,550);Check(view.Current==0);
         Contact(582,295,542);Contact(583,295,542);Check(view.Pages[0]==1);
         Contact(582,45,542);Contact(583,45,542);Check(view.Pages[0]==0);
+        view.CancelGesture();
         view.Dispose();
         File.WriteAllText(Path.Combine(dir,"ok.txt"),"passed");
     }

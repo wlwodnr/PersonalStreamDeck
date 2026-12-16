@@ -248,7 +248,7 @@ class Editor:Form {
         display.Current=index;var pages=profile.Pages();
         pg=Math.Clamp(pageIndex,0,pages.Count-1);selected=pages[pg][0].Index;Sync();
     }
-    Deck Clone()=>new Deck{Profiles=data.Profiles.Select(p=>new Profile{Rows=p.Rows,Columns=p.Columns,Tiles=p.Tiles.Select(k=>k with{}).ToArray()}).ToArray()};
+    Deck Clone()=>new Deck{Layout=[..data.Layout],Profiles=data.Profiles.Select(p=>new Profile{Rows=p.Rows,Columns=p.Columns,Tiles=p.Tiles.Select(k=>k with{}).ToArray()}).ToArray()};
     void Change(Action edit,bool reload=true){
         if(loading)return;
         if(undo.Count>=80){var recent=undo.Take(60).Reverse().ToArray();undo.Clear();foreach(var item in recent)undo.Push(item);}
@@ -293,7 +293,7 @@ class Editor:Form {
         try{data.Save();saved=data.Encode();dirty=false;Sync();status.Text="저장 완료   ·   "+(display.Editing?"편집 미리보기":"사용 중");return true;}
         catch(Exception ex){MessageBox.Show(this,ex.Message,"저장 실패");return false;}
     }
-    void ToggleMode(){
+    internal void ToggleMode(){
         if(!connected){Connect();if(!connected){MessageBox.Show(this,"1024×600 보조 화면을 연결해 주세요.");return;}}
         if(display.Editing){
             for(int i=0;i<3;i++)for(int j=0;j<24;j++){

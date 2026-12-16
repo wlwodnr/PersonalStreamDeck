@@ -56,6 +56,7 @@ class Profile {
 }
 
 class Deck {
+    public Part[] Layout {get;set;}=[..PanelLayout.Defaults];
     public static readonly string[] Names={"기본","게임","작업"};
     public Profile[] Profiles {get;set;}={new(),new(),new(){Columns=5}};
     static readonly JsonSerializerOptions json=new(){WriteIndented=true,IgnoreReadOnlyProperties=true};
@@ -65,6 +66,7 @@ class Deck {
         if(d.Profiles.Length!=3 || d.Profiles.Any(p=>p.Columns is <2 or >6 || p.Rows is <2 or >4 || p.Tiles.Length!=24 ||
             p.Tiles.Any(t=>t==null || t.Icon<0 || t.Icon>=Tile.Labels.Length || t.Action is <0 or >3 || t.Span is <0 or >3 || t.Style is <0 or >2 || t.Size is <12 or >28 || t.Radius is <0 or >36)))
             throw new InvalidDataException("잘못된 버튼 설정입니다.");
+        if(d.Layout==null||PanelLayout.Error(d.Layout)!=null)throw new InvalidDataException("화면 배치를 확인하세요.");
         return d;
     }
     public static string Folder=Path.Combine(AppContext.BaseDirectory,"Data");
