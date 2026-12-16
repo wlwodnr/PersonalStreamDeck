@@ -16,6 +16,7 @@ record Tile {
     public string Target {get;set;}="";
     public string AppName {get;set;}="";
     public Keys Shortcut {get;set;}
+    public bool Win {get;set;}
     public bool Empty => Name=="" && Icon==0 && Image=="" && Action==0;
     public static readonly string[] Labels="없음 브라우저 탐색기 터미널 캡처 채팅 게임 마이크 잠금 메모 계산기 설정 녹화 복사 붙여넣기 실행취소 저장 메일 달력 사진 검색 밝기 음소거 타이머 전원 음악 재생 정지 즐겨찾기 홈 다운로드 추가 편집 삭제".Split();
     public static readonly int[] Glyphs={0,0xE774,0xE8B7,0xE756,0xE722,0xE8BD,0xE7FC,0xE720,0xE72E,0xE70B,0xE8EF,0xE713,0xE7C8,0xE8C8,0xE77F,0xE7A7,0xE74E,0xE715,0xE787,0xEB9F,0xE721,0xE706,0xE74F,0xE916,0xE7E8,0xE8D6,0xE768,0xE71A,0xE734,0xE80F,0xE896,0xE710,0xE70F,0xE74D};
@@ -78,7 +79,41 @@ class Deck {
 }
 
 static class Actions {
-    [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+    [DllImport("user32.dll")] static extern short GetKeyState(int key);
+    internal static bool WindowsKeyDown()=>GetKeyState((int)Keys.LWin)<0||GetKeyState((int)Keys.RWin)<0;
+    internal static string ShortcutText(Tile t){
+        var text=t.Shortcut==Keys.None?"":new KeysConverter().ConvertToString(t.Shortcut);
+        return (t.Win?"Win + ":"")+text;
+    }
+    // INPUT contains a union sized for MOUSEINPUT even when sending keyboard events.
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseData {public int X,Y;public uint Data,Flags,Time;public UIntPtr Extra;}
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KeyData {public ushort Code,Scan;public uint Flags,Time;public UIntPtr Extra;}
+    [StructLayout(LayoutKind.Explicit)]
+    internal struct Payload {
+        [FieldOffset(0)] MouseData mouse;
+        [FieldOffset(0)] public KeyData Key;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Input {public uint Type;public Payload Data;}
+    [DllImport("user32.dll",SetLastError=true)]
+    static extern uint SendInput(uint count,Input[] inputs,int size);
+    internal static Input[] BuildShortcut(Tile t){
+        var keys=new List<Keys>();
+        if(t.Win)keys.Add(Keys.LWin);
+        if(t.Shortcut.HasFlag(Keys.Control))keys.Add(Keys.ControlKey);
+        if(t.Shortcut.HasFlag(Keys.Alt))keys.Add(Keys.Menu);
+        if(t.Shortcut.HasFlag(Keys.Shift))keys.Add(Keys.ShiftKey);
+        keys.Add(t.Shortcut&Keys.KeyCode);
+        static Input Event(Keys k,bool up){
+            bool extended=k is Keys.LWin or Keys.RWin or Keys.Insert or Keys.Delete or Keys.Home or Keys.End
+                or Keys.PageUp or Keys.PageDown or Keys.Left or Keys.Right or Keys.Up or Keys.Down
+                or Keys.MediaPreviousTrack or Keys.MediaPlayPause or Keys.MediaNextTrack;
+            return new Input{Type=1,Data=new Payload{Key=new KeyData{Code=(ushort)k,Flags=(extended?1u:0u)|(up?2u:0u)}}};
+        }
+        return keys.Select(k=>Event(k,false)).Concat(keys.AsEnumerable().Reverse().Select(k=>Event(k,true))).ToArray();
+    }
     public static string? Validate(Tile t){
         switch(t.Action){
             case 1 when AppCatalog.IsApp(t.Target) && t.Target.Length>AppCatalog.Prefix.Length:return null;
@@ -96,14 +131,9 @@ static class Actions {
         if(t.Action==1 && AppCatalog.IsApp(t.Target)){
             AppCatalog.Read(t.Target[AppCatalog.Prefix.Length..]);
         }else if(t.Action==3){
-            var keys=new List<byte>();
-            if(t.Shortcut.HasFlag(Keys.Control))keys.Add(17);
-            if(t.Shortcut.HasFlag(Keys.Alt))keys.Add(18);
-            if(t.Shortcut.HasFlag(Keys.Shift))keys.Add(16);
-            keys.Add((byte)(t.Shortcut&Keys.KeyCode));
-            foreach(byte k in keys)keybd_event(k,0,0,0);
-            keys.Reverse();
-            foreach(byte k in keys)keybd_event(k,0,2,0);
+            var inputs=BuildShortcut(t);
+            if(SendInput((uint)inputs.Length,inputs,Marshal.SizeOf<Input>())!=inputs.Length)
+                return "단축키를 전달하지 못했어요. 대상 창의 권한을 확인하세요.";
         }else Process.Start(new ProcessStartInfo(t.Target){UseShellExecute=true})?.Dispose();
         return t.Name;
     }

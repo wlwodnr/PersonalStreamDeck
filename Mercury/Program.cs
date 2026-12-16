@@ -112,6 +112,23 @@ static class Program {
         }
         Snap(editor,"editor");
         var view=editor.display;
+        var shortcutTile=new Tile{Action=3,Shortcut=Keys.V,Win=true};
+        Check(Actions.ShortcutText(shortcutTile)=="Win + V");
+        Check(System.Runtime.InteropServices.Marshal.SizeOf<Actions.Input>()==(IntPtr.Size==8?40:28));
+        var events=Actions.BuildShortcut(shortcutTile).Select(i=>((Keys)i.Data.Key.Code,i.Data.Key.Flags)).ToArray();
+        Check(events.SequenceEqual(new[]{(Keys.LWin,1u),(Keys.V,0u),(Keys.V,2u),(Keys.LWin,3u)}));
+        Check(Actions.BuildShortcut(new Tile{Shortcut=Keys.Control|Keys.V}).Select(i=>(Keys)i.Data.Key.Code)
+            .SequenceEqual(new[]{Keys.ControlKey,Keys.V,Keys.V,Keys.ControlKey}));
+        var shortcuts=new Deck();
+        shortcuts.Profiles[0].Tiles[0].Action=3;
+        using(var test=new Editor(shortcuts)){
+            var button=test.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Pill>())
+                .Single(b=>b.Text.Contains("Win + V"));
+            typeof(Pill).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
+                .Invoke(button,[EventArgs.Empty]);
+            Check(Actions.ShortcutText(Deck.Decode(shortcuts.Encode()).Profiles[0].Tiles[0])=="Win + V");
+            test.display.Dispose();
+        }
         var board=editor.board;
         void Mouse(string operation,int x,int y){
             var m=typeof(Board).GetMethod("OnMouse"+operation,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;

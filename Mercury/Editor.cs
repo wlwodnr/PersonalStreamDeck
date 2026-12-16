@@ -31,6 +31,8 @@ class Editor:Form {
     readonly NumericUpDown radius,size;
     readonly TextBox name,target;
     readonly Pill browse,folder,installed;
+    readonly CheckBox winKey;
+    readonly Pill clipboard;
     readonly Stack<Deck> undo=new(),redo=new();
     Deck data=>display.Data;
     Profile profile=>data.Profiles[display.Current];
@@ -96,7 +98,10 @@ class Editor:Form {
         size=Number(side,20,342,12,28,n=>Change(()=>key.Size=n));
         radius=Number(side,190,342,0,36,n=>Change(()=>key.Radius=n));
         Lab(side,"실행 동작",20,388,150,24,14,true);
-        action=List(side,20,416,327,["동작 없음","프로그램 · 파일 · 폴더","웹사이트","단축키"],i=>Change(()=>{key.Action=i;key.Target="";key.AppName="";key.Shortcut=Keys.None;}));
+        action=List(side,20,416,327,["동작 없음","프로그램 · 파일 · 폴더","웹사이트","단축키"],i=>Change(()=>{key.Action=i;key.Target="";key.AppName="";key.Shortcut=Keys.None;key.Win=false;}));
+        winKey=Put(side,new CheckBox{Text="Win 키 포함"},20,502,130,38);
+        winKey.CheckedChanged+=(_,_)=>{if(!loading)Change(()=>key.Win=winKey.Checked);};
+        clipboard=Btn(side,"클립보드  Win + V",157,502,190,()=>Change(()=>{key.Win=true;key.Shortcut=Keys.V;}));
         target=Input(side,20,461,327);
         target.TextChanged+=(_,_)=>{
             if(!loading && key.Action!=3)Change(()=>{
@@ -107,7 +112,8 @@ class Editor:Form {
             if(key.Action!=3)return;
             e.SuppressKeyPress=true;
             if(e.KeyCode is Keys.ControlKey or Keys.ShiftKey or Keys.Menu or Keys.LWin or Keys.RWin)return;
-            Change(()=>key.Shortcut=e.KeyData);
+            bool win=winKey.Checked||Actions.WindowsKeyDown();
+            Change(()=>{key.Shortcut=e.KeyData;key.Win=win;});
         };
         installed=Btn(side,"설치 앱 선택",20,502,123,PickApp);
         installed.Accent=true;
@@ -270,7 +276,9 @@ class Editor:Form {
             size.Value=key.Size;radius.Value=key.Radius;action.SelectedIndex=key.Action;
             target.ReadOnly=key.Action==3;target.Visible=key.Action!=0;
             target.PlaceholderText=key.Action switch{3=>"여기를 누르고 단축키 입력",2=>"https://",_=>"아래에서 선택하거나 경로 붙여넣기"};
-            target.Text=key.Action==3?(key.Shortcut==Keys.None?"":new KeysConverter().ConvertToString(key.Shortcut)):
+            winKey.Visible=clipboard.Visible=key.Action==3;
+            winKey.Checked=key.Win;
+            target.Text=key.Action==3?Actions.ShortcutText(key):
                 key.AppName!=""?key.AppName:key.Target;
             installed.Visible=browse.Visible=folder.Visible=key.Action==1;
             fill.Swatch=Art.C(key.Fill);ink.Swatch=Art.C(key.Ink);fill.Invalidate();ink.Invalidate();
