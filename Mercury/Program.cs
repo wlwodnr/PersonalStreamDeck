@@ -174,6 +174,36 @@ static class Program {
         }
         void Contact(int msg,int x,int y)=>form.HandleContact(msg,7,8192,form.PointToScreen(new Point(x,y)));
         Check(Deck.Decode("{}").Layout.SequenceEqual(PanelLayout.Defaults));
+        using(var layout=new Editor.LayoutEditor(editor)){
+            layout.SelectPart(4);
+            layout.UpdatePart(layout.Parts[4] with{Accent="#6EDAC4",Plain=false});
+            Snap(layout,"layout");
+            layout.ShowLibrary();layout.ToggleWidget(0);
+            Check(layout.Parts[0].Hidden);Snap(layout,"library");
+            layout.ToggleWidget(0);Check(layout.Parts[0]==PanelLayout.Defaults[0]);
+            var surface=layout.Controls.Cast<Control>().Single(c=>c.Width==768&&c.Height==450);
+            void DragPart(int x,int y,int endX,int endY){
+                foreach(var op in new[]{"Down","Move","Up"}){
+                    var method=surface.GetType().GetMethod("OnMouse"+op,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
+                    method.Invoke(surface,[new MouseEventArgs(MouseButtons.Left,1,op=="Down"?x:endX,op=="Down"?y:endY,0)]);
+                }
+            }
+            DragPart(508,57,343,57);
+            Check(layout.Parts[4].Area.X==348&&layout.Parts[3].Area.X==568);
+            DragPart(420,96,392,88);
+            Check(layout.Parts[4].Area.Width<220&&PanelLayout.Error(layout.Parts)==null);
+            var copy=Deck.Decode(new Deck{Layout=layout.Parts}.Encode());
+            Check(copy.Layout.SequenceEqual(layout.Parts));
+            Contact(582,458,70);Contact(583,458,70);Check(view.widgets.Details==1);
+            view.CancelGesture();
+            layout.SelectPart(2);
+            layout.UpdatePart(layout.Parts[2] with{Area=new(16,390,320,58)});
+            Check(PanelLayout.Error(layout.Parts)!=null);
+            layout.UpdatePart(layout.Parts[2] with{Hidden=true});
+            Check(PanelLayout.Error(layout.Parts)==null&&PanelLayout.Hit(layout.Parts,new(110,455))==-1);
+            view.Draft=null;
+        }
+        Check(PanelLayout.Snap(18)==16&&PanelLayout.Snap(23)==24);
         Check(Widgets.VolumeAt(72)==0&&Widgets.VolumeAt(167)==50&&Widgets.VolumeAt(256)==100);
         Check(view.Editing);
         Contact(582,220,455);Contact(581,112,455);Contact(583,82,455);

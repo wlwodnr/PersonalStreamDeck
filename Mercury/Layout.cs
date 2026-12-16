@@ -34,6 +34,25 @@ static class PanelLayout {
         }
         return null;
     }
+    public const int Step=8;
+    public static int Snap(int n)=>Step*(int)Math.Round(n/(double)Step,MidpointRounding.AwayFromZero);
+    public static Rectangle? FreeArea(Part[] parts,int id){
+        bool Free(Rectangle r){
+            for(int i=0;i<parts.Length;i++)
+                if(i!=id&&!parts[i].Hidden&&parts[i].Area.IntersectsWith(r))return false;
+            return true;
+        }
+        var original=parts[id].Area;
+        if(Free(original))return original;
+        foreach(var size in new[]{original.Size,Min[id]}){
+            for(int y=0;y<=600-size.Height;y+=Step)
+                for(int x=0;x<=1024-size.Width;x+=Step){
+                    var r=new Rectangle(x,y,size.Width,size.Height);
+                    if(Free(r))return r;
+                }
+        }
+        return null;
+    }
     public static int Hit(Part[] parts,Point p)=>Array.FindLastIndex(parts,b=>!b.Hidden&&b.Area.Contains(p));
     // Drawing and touch both use the original 1024 x 600 coordinate space.
     public static Point Map(Part[] parts,int id,Point p){

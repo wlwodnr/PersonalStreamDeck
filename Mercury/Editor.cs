@@ -21,7 +21,7 @@ class Pill:Button {
     }
 }
 
-class Editor:Form {
+partial class Editor:Form {
     internal readonly DisplayView display=new();
     internal readonly Board board=new();
     readonly Pill[] tabs=new Pill[3];
@@ -63,6 +63,7 @@ class Editor:Form {
         for(int i=0;i<3;i++){
             int n=i;tabs[i]=Btn(this,Deck.Names[i],30+94*i,105,88,()=>Switch(n,display.Pages[n]));
         }
+        Btn(this,"화면 배치",322,105,124,EditLayout);
         cols=List(this,462,108,106,Enumerable.Range(2,5).Select(n=>$"{n}열").ToArray(),i=>ResizeGrid(i+2,profile.Rows));
         rows=List(this,578,108,112,Enumerable.Range(2,3).Select(n=>$"{n}행").ToArray(),i=>ResizeGrid(profile.Columns,i+2));
         details=Lab(this,"",30,156,420,34,15,true);

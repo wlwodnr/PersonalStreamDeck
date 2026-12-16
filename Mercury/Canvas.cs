@@ -120,7 +120,8 @@ class DisplayView:IDisposable {
     string message="";
     long until;
     public Deck Data=new();
-    Part[] Layout=>Data.Layout;
+    public Part[]? Draft;
+    Part[] Layout=>Draft??Data.Layout;
     int VolumeX(Point p)=>PanelLayout.Map(Layout,PanelLayout.Volume,p).X;
     public int Current;
     public int[] Pages=new int[3];
