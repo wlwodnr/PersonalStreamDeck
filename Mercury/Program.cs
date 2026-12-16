@@ -203,7 +203,20 @@ static class Program {
             Check(PanelLayout.Error(layout.Parts)==null&&PanelLayout.Hit(layout.Parts,new(110,455))==-1);
             view.Draft=null;
         }
+        Check(MemoryCleanup.Candidates([(1,true),(2,false),(3,true),(3,false),(4,true),(5,true),((uint)Environment.ProcessId,true)],4,5).SequenceEqual(new uint[]{1}));
         Check(PanelLayout.Snap(18)==16&&PanelLayout.Snap(23)==24);
+        int cleanCalls=0;
+        view.Cleanup=()=>{cleanCalls++;return Task.FromResult("테스트");};
+        Contact(582,890,70);Contact(583,890,70);
+        Check(view.widgets.Details==2&&cleanCalls==0);
+        view.CancelGesture();view.Editing=false;
+        Contact(582,890,70);Contact(583,890,110);Check(cleanCalls==0);
+        Contact(582,890,70);view.touchStart-=700;Contact(583,890,70);
+        Check(view.widgets.Details==2&&cleanCalls==0);
+        Contact(582,890,70);Contact(583,890,70);
+        Check(view.widgets.Details==-1&&cleanCalls==1);
+        Contact(582,890,70);Contact(583,890,70);Check(cleanCalls==1);
+        view.Editing=true;view.CancelGesture();
         Check(Widgets.VolumeAt(72)==0&&Widgets.VolumeAt(167)==50&&Widgets.VolumeAt(256)==100);
         Check(view.Editing);
         Contact(582,220,455);Contact(581,112,455);Contact(583,82,455);
@@ -221,6 +234,7 @@ static class Program {
         Contact(582,45,542);Contact(583,45,542);Check(view.Pages[0]==0);
         view.CancelGesture();
         view.Dispose();
+        Check(MemoryCleanup.TestCurrentProcess());
         File.WriteAllText(Path.Combine(dir,"ok.txt"),"passed");
     }
 }

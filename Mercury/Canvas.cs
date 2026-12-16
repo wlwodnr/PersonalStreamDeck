@@ -116,6 +116,10 @@ class DisplayView:IDisposable {
     readonly Stopwatch clock=new();
     Point? origin;
     bool moved;
+    internal long touchStart;
+    long nextCleanup;
+    bool cleaning;
+    internal Func<Task<string>> Cleanup=()=>Task.Run(MemoryCleanup.Run);
     int offset,initial,pressed=-1;
     string message="";
     long until;
@@ -138,6 +142,7 @@ class DisplayView:IDisposable {
         window.MouseDown+=(_,e)=>{
             if(e.Button!=MouseButtons.Left)return;
             widgets.Sliding=PanelLayout.Hit(Layout,e.Location)==PanelLayout.Volume&&Widgets.VolumeBar.Contains(PanelLayout.Map(Layout,PanelLayout.Volume,e.Location));
+            touchStart=Environment.TickCount64;
             lastVolume=null;
             origin=e.Location;moved=false;offset=0;initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();
         };
@@ -189,11 +194,29 @@ class DisplayView:IDisposable {
     void Feedback(string text){
         message=text;until=Environment.TickCount64+950;initial=0;clock.Restart();timer.Start();window.Invalidate();
     }
+    async Task CleanMemory(){
+        if(cleaning){Feedback("메모리 정리 중…");return;}
+        long wait=nextCleanup-Environment.TickCount64;
+        if(wait>0){Feedback($"{(wait+999)/1000}초 후 다시 정리할 수 있어요");return;}
+        cleaning=true;
+        Feedback("메모리 정리 중…");
+        string result;
+        try{result=await Cleanup();}
+        catch(Exception){result="메모리 정리 실패";}
+        finally{cleaning=false;nextCleanup=Environment.TickCount64+10000;}
+        if(!window.IsDisposed&&origin==null&&!Editing){
+            Feedback(result);until=Environment.TickCount64+2400;
+        }
+    }
     async void Tap(Point p){
         int id=PanelLayout.Hit(Layout,p);
         if(id<0)return;
         p=PanelLayout.Map(Layout,id,p);
         if(id is >=PanelLayout.Cpu and <PanelLayout.Grid){
+            if(id==PanelLayout.Ram&&!Editing&&Environment.TickCount64-touchStart<600){
+                widgets.Details=-1;
+                await CleanMemory();return;
+            }
             int index=id-PanelLayout.Cpu;
             widgets.Details=widgets.Details==index?-1:index;
             window.Invalidate();return;
