@@ -81,7 +81,8 @@ static class Actions {
     [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
     public static string? Validate(Tile t){
         switch(t.Action){
-            case 1 when t.Target=="":return "파일 탐색기에서 실행할 프로그램을 고르세요.";
+            case 1 when AppCatalog.IsApp(t.Target) && t.Target.Length>AppCatalog.Prefix.Length:return null;
+            case 1 when t.Target=="":return "설치 앱 선택 또는 파일 탐색기에서 실행할 프로그램을 고르세요.";
             case 1 when !Path.IsPathFullyQualified(t.Target)|| !(File.Exists(t.Target)||Directory.Exists(t.Target)):return "파일 또는 폴더 경로를 확인해 주세요.";
             case 2 when !Uri.TryCreate(t.Target,UriKind.Absolute,out var u)|| u.Scheme is not ("http" or "https"): return "http:// 또는 https:// 주소를 입력하세요.";
             case 3 when (t.Shortcut & Keys.KeyCode)==Keys.None:return "단축키를 지정하세요.";
@@ -92,7 +93,9 @@ static class Actions {
         var error=Validate(t);
         if(error!=null)return error;
         if(t.Action==0)return "동작 미지정";
-        if(t.Action==3){
+        if(t.Action==1 && AppCatalog.IsApp(t.Target)){
+            AppCatalog.Read(t.Target[AppCatalog.Prefix.Length..]);
+        }else if(t.Action==3){
             var keys=new List<byte>();
             if(t.Shortcut.HasFlag(Keys.Control))keys.Add(17);
             if(t.Shortcut.HasFlag(Keys.Alt))keys.Add(18);

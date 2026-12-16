@@ -30,7 +30,7 @@ class Editor:Form {
     readonly ComboBox cols,rows,icons,span,style,action;
     readonly NumericUpDown radius,size;
     readonly TextBox name,target;
-    readonly Pill browse,folder;
+    readonly Pill browse,folder,installed;
     readonly Stack<Deck> undo=new(),redo=new();
     Deck data=>display.Data;
     Profile profile=>data.Profiles[display.Current];
@@ -109,8 +109,10 @@ class Editor:Form {
             if(e.KeyCode is Keys.ControlKey or Keys.ShiftKey or Keys.Menu or Keys.LWin or Keys.RWin)return;
             Change(()=>key.Shortcut=e.KeyData);
         };
-        browse=Btn(side,"파일 탐색기",20,502,158,()=>Browse(false));
-        folder=Btn(side,"폴더",190,502,157,()=>Browse(true));
+        installed=Btn(side,"설치 앱 선택",20,502,123,PickApp);
+        installed.Accent=true;
+        browse=Btn(side,"파일 탐색기",149,502,112,()=>Browse(false));
+        folder=Btn(side,"폴더",267,502,80,()=>Browse(true));
         Lab(side,"편집 중에는 터치해도 실행되지 않아요.\n저장 후 사용 모드에서 실행할 수 있어요.",20,552,330,58,14,true);
         display.Changed=(n,p)=>Switch(n,p,false);
         FormClosing+=(_,e)=>{
@@ -170,6 +172,14 @@ class Editor:Form {
             string hex=$"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
             if(background)key.Fill=hex;else key.Ink=hex;
         });
+    }
+    void PickApp(){
+        int originalProfile=display.Current,originalIndex=selected;
+        using var picker=new AppPicker(key.Target);
+        if(picker.ShowDialog(this)==DialogResult.OK && picker.Picked is InstalledApp app){
+            display.Current=originalProfile;selected=originalIndex;
+            Change(()=>{key.Target=AppCatalog.Prefix+app.Id;key.AppName=app.Name;});
+        }
     }
     void Browse(bool dir){
         int originalProfile=display.Current,originalIndex=selected;
@@ -240,7 +250,7 @@ class Editor:Form {
             target.PlaceholderText=key.Action switch{3=>"여기를 누르고 단축키 입력",2=>"https://",_=>"아래에서 선택하거나 경로 붙여넣기"};
             target.Text=key.Action==3?(key.Shortcut==Keys.None?"":new KeysConverter().ConvertToString(key.Shortcut)):
                 key.AppName!=""?key.AppName:key.Target;
-            browse.Visible=folder.Visible=key.Action==1;
+            installed.Visible=browse.Visible=folder.Visible=key.Action==1;
             fill.Swatch=Art.C(key.Fill);ink.Swatch=Art.C(key.Ink);fill.Invalidate();ink.Invalidate();
         }
         paste.Enabled=copied!=null;undoButton.Enabled=undo.Count>0;redoButton.Enabled=redo.Count>0;
