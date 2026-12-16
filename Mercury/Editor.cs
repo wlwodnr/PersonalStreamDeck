@@ -178,8 +178,26 @@ class Editor:Form {
         using var picker=new AppPicker(key.Target);
         if(picker.ShowDialog(this)==DialogResult.OK && picker.Picked is InstalledApp app){
             display.Current=originalProfile;selected=originalIndex;
-            Change(()=>{key.Target=AppCatalog.Prefix+app.Id;key.AppName=app.Name;});
+            ApplyProgram(app,picker.SelectedIcon);
         }
+    }
+    internal void ApplyProgram(InstalledApp app,Image? cached=null){
+        using var loaded=cached==null?ShellIcons.Load(app):null;
+        var icon=cached??loaded;
+        string encoded="";
+        if(icon!=null){
+            using var ms=new MemoryStream();
+            icon.Save(ms,System.Drawing.Imaging.ImageFormat.Png);
+            encoded=Convert.ToBase64String(ms.ToArray());
+        }
+        Change(()=>{
+            key.Action=1;
+            key.Target=app.Id.Length==0?app.Path:AppCatalog.Prefix+app.Id;
+            key.AppName=app.Id.Length==0?"":app.Name;
+            key.Name=app.Name;
+            key.Icon=0;key.Image=encoded;key.Style=0;
+        });
+        if(icon==null)info.Text="아이콘을 찾을 수 없어 이름만 적용했어요. 이미지 선택에서 직접 지정할 수 있어요.";
     }
     void Browse(bool dir){
         int originalProfile=display.Current,originalIndex=selected;
@@ -195,6 +213,10 @@ class Editor:Form {
             path=f.FileName;
         }
         display.Current=originalProfile;selected=originalIndex;
+        if(!dir && Path.GetExtension(path).ToLowerInvariant() is ".exe" or ".lnk"){
+            ApplyProgram(new InstalledApp(Path.GetFileNameWithoutExtension(path),"",path));
+            return;
+        }
         Change(()=>{
             key.Target=path;key.AppName="";
             if(string.IsNullOrWhiteSpace(key.Name))key.Name=Path.GetFileNameWithoutExtension(path);
