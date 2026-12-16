@@ -9,6 +9,17 @@ public sealed class TouchPanel : Form
     const int MouseActivate = 0x21;
     const int Primary = 0x2000, Canceled = 0x8000;
     int contact = -1;
+    internal bool ContactActive => contact != -1;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr GetMessageExtraInfo();
+    internal static bool FromTouch(long extra) => (extra & 0xffffff80L) == 0xff515780L;
+    protected override CreateParams CreateParams {
+        get {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE
+            return cp;
+        }
+    }
     public int TouchCount { get; private set; }
     readonly Timer sample = new Timer { Interval = 20 };
     Point? workPosition;
@@ -16,6 +27,7 @@ public sealed class TouchPanel : Form
     long checkUntil;
     public TouchPanel() {
         DoubleBuffered = true;
+        SetStyle(ControlStyles.Selectable, false);
         sample.Tick += (s,e) => CheckCursor();
     }
     protected override void OnShown(EventArgs e) {
@@ -81,6 +93,11 @@ public sealed class TouchPanel : Form
 
     protected override void WndProc(ref Message m)
     {
+        // The pointer path already handled this contact. Keep real mouse input.
+        if (m.Msg is >= 0x200 and <= 0x209 && FromTouch(GetMessageExtraInfo().ToInt64())) {
+            m.Result = IntPtr.Zero;
+            return;
+        }
         switch (m.Msg) {
             case PointerActivate:
             case MouseActivate:

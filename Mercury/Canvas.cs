@@ -116,6 +116,9 @@ class DisplayView:IDisposable {
     readonly Stopwatch clock=new();
     Point? origin;
     bool moved;
+    int maxTravel;
+    IntPtr target;
+    internal readonly ShortcutQueue shortcuts;
     internal long touchStart;
     long nextCleanup;
     bool cleaning;
@@ -134,6 +137,7 @@ class DisplayView:IDisposable {
     public TouchPanel Window=>window;
     public DisplayView(){
         widgets=new(window);
+        shortcuts=new(window,text=>{if(origin==null&&!Editing)Feedback(text);});
         window.Text="Mercury · 터치 패널";
         window.FormBorderStyle=FormBorderStyle.None;
         window.ShowInTaskbar=false;
@@ -142,6 +146,8 @@ class DisplayView:IDisposable {
         window.MouseDown+=(_,e)=>{
             if(e.Button!=MouseButtons.Left)return;
             widgets.Sliding=PanelLayout.Hit(Layout,e.Location)==PanelLayout.Volume&&Widgets.VolumeBar.Contains(PanelLayout.Map(Layout,PanelLayout.Volume,e.Location));
+            target=shortcuts.Foreground();
+            maxTravel=0;
             touchStart=Environment.TickCount64;
             lastVolume=null;
             origin=e.Location;moved=false;offset=0;initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();
@@ -156,7 +162,7 @@ class DisplayView:IDisposable {
             window.Invalidate();
         };
     }
-    public void CancelGesture(){widgets.Details=-1;widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
+    public void CancelGesture(){shortcuts.Clear();widgets.Details=-1;widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
     public void Open(Screen screen){window.Bounds=screen.Bounds;window.Show();widgets.Start();}
     void Drag(Point point){
         var a=origin!.Value;
@@ -166,13 +172,25 @@ class DisplayView:IDisposable {
             return;
         }
         int x=a.X-point.X,y=Math.Abs(a.Y-point.Y);
-        int maxTravel=Math.Max(Math.Abs(x),y);
+        maxTravel=Math.Max(maxTravel,Math.Max(Math.Abs(x),y));
         moved|=maxTravel>12;
         if(!moved)return;
         if(maxTravel>=48)widgets.Details=-1;
         offset=Math.Abs(x)>1.5*y?Math.Clamp(x,-672,672):0;
         if(Current+Math.Sign(x) is <0 or >2)offset=Math.Clamp(offset/5,-32,32);
         window.Invalidate();
+    }
+    bool SameShortcut(Point start,Point end){
+        if(widgets.Details>=0||maxTravel>32||PanelLayout.Hit(Layout,start)!=PanelLayout.Grid||
+            PanelLayout.Hit(Layout,end)!=PanelLayout.Grid)return false;
+        Point Local(Point p){
+            var mapped=PanelLayout.Map(Layout,PanelLayout.Grid,p);
+            return new(mapped.X-348,mapped.Y-148);
+        }
+        var profile=Data.Profiles[Current];
+        var first=Local(start);var last=Local(end);
+        return profile.Pages()[Pages[Current]].Any(s=>profile.Tiles[s.Index].Action==3&&
+            s.Rect.Contains(first)&&s.Rect.Contains(last));
     }
     void Release(Point point){
         var a=origin!.Value;
@@ -183,7 +201,7 @@ class DisplayView:IDisposable {
             else if(lastVolume!=Widgets.VolumeAt(VolumeX(point)))Feedback("오디오 출력 장치를 확인하세요");
             return;
         }
-        if(!moved){offset=0;Tap(a);return;}
+        if(!moved||SameShortcut(a,point)){offset=0;Tap(a);return;}
         int delta=Math.Sign(offset);
         if(Math.Abs(offset)>=48 && Current+delta is >=0 and <=2){
             Current+=delta;offset-=delta*672;
@@ -243,6 +261,11 @@ class DisplayView:IDisposable {
         var key=pages[Pages[Current]].Find(s=>s.Rect.Contains(p.X-348,p.Y-148));
         if(key==null || profile.Tiles[key.Index].Empty)return;
         pressed=key.Index;
+        if(!Editing&&profile.Tiles[pressed].Action==3){
+            shortcuts.Enqueue(profile.Tiles[pressed],target);
+            until=Environment.TickCount64+200;initial=0;clock.Restart();timer.Start();window.Invalidate();
+            return;
+        }
         try{message=Editing?"편집 중 · 실행 안 함":Actions.Run(profile.Tiles[pressed]);}
         catch(Exception ex){message=ex.Message;}
         until=Environment.TickCount64+650;initial=0;clock.Restart();timer.Start();window.Invalidate();
@@ -289,5 +312,5 @@ class DisplayView:IDisposable {
         Art.Text(g,$"{Pages[Current]+1}  /  {count}",new(100,508,152,34),part.Font(22),part.Text);
         Art.Text(g,Editing?"편집 미리보기":"버튼 페이지",new(98,544,156,28),part.Font(15),part.Highlight);
     }
-    public void Dispose(){timer.Dispose();widgets.Dispose();window.Dispose();}
+    public void Dispose(){shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
 }
