@@ -92,6 +92,7 @@ sealed partial class Widgets:IDisposable {
         int w=part.Area.Width-10,h=part.Area.Height-10;
         var box=new Rectangle(0,0,w,h);
         if(PanelLayout.Repeatable(id)){DrawPhoto(g,id,part,box);return;}
+        if(id==PanelLayout.Dusk){Dusk(g,part,w,h,DateTime.Now);return;}
         if(id==PanelLayout.Clock&&!part.Plain&&part.Design==0){
             var image=background;
             if(part.Picture!=""){
@@ -269,7 +270,7 @@ sealed partial class Widgets:IDisposable {
     }
     public void Dispose(){
         animation.Dispose();foreach(var photo in photos.Values)photo.Image?.Dispose();
-        closed=true;tick.Dispose();player.Dispose();audio.Dispose();background.Dispose();face?.Face.Dispose();face=null;
+        closed=true;tick.Dispose();player.Dispose();audio.Dispose();background.Dispose();face?.Face.Dispose();face=null;dusk?.Scene.Dispose();dusk=null;
         if(!busy)telemetry.Dispose();
     }
 }

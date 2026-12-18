@@ -143,6 +143,7 @@ partial class Editor {
             button?"핀 표시가 있는 칸은 옆으로 넘겨도 그대로 있어요. 오른쪽 위 스위치나 마우스 오른쪽 버튼으로 바꿀 수 있어요.":
             frame?"사진 · GIF를 눌러 파일을 고르세요. 옆 버튼으로 채우기, 맞추기, 액자를 바꿔요.":
             id==PanelLayout.Balance?"패널에서 누를 때마다 CPU, GPU, RAM 순서로 바뀌어요. 디자인 버튼으로 처음 보일 항목을 골라요.":
+            id==PanelLayout.Dusk?"해와 하늘빛이 시간에 따라 달라져요. 배경은 앞쪽 능선의 색이고 강조색은 뒤쪽 능선에 섞여요.":
             "버튼과 위젯을 끌어서 옮기세요. 위젯 크기는 오른쪽 아래 점으로 바꿀 수 있어요."),error!=null);
         library.Invalidate();canvas.Invalidate();display.Window.Invalidate();
     }
