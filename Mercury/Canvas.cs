@@ -13,10 +13,11 @@ static class Art {
         return c;
     }
     public static string Hex(Color c)=>$"#{c.R:X2}{c.G:X2}{c.B:X2}";
-    public static readonly Color Night=C("#171721"),Panel=C("#222231"),Ink=C("#ededf3"),Soft=C("#c3c3cc"),Blue=C("#5266eb"),Control=C("#333347");
+    public static readonly Color Night=C("#171721"),Panel=C("#1e1e2a"),Ink=C("#ededf3"),Soft=C("#c3c3cc"),Blue=C("#5266eb"),Control=C("#35364a"),
+        Hover=C("#464860"),Track=C("#3a3a47"),Slate=C("#70707d"),Focus=C("#9cb4e8"),Plum=C("#4b4876"),Warn=C("#f2afc0");
     static readonly Dictionary<(string,int),Font> fonts=new();
-    public static Font Font(int pixels,string family="Malgun Gothic"){
-        if(!fonts.TryGetValue((family,pixels),out var f))fonts[(family,pixels)]=f=new Font(family,pixels,FontStyle.Regular,GraphicsUnit.Pixel);
+    public static Font Font(int pixels,string family="korean"){
+        if(!fonts.TryGetValue((family,pixels),out var f))fonts[(family,pixels)]=f=Fonts.Create(family,pixels);
         return f;
     }
     static readonly Dictionary<int,SolidBrush> brushes=new();
@@ -31,7 +32,7 @@ static class Art {
         FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter};
     public static void Quality(Graphics g){
         g.SmoothingMode=SmoothingMode.AntiAlias;
-        g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+        g.TextRenderingHint=TextRenderingHint.AntiAlias;
         g.InterpolationMode=InterpolationMode.HighQualityBicubic;
     }
     public static GraphicsPath Shape(Rectangle r,int radius){
@@ -50,8 +51,10 @@ static class Art {
         g.FillPath(Brush(c),p);
         if(stroke.HasValue){using var pen=new Pen(stroke.Value,2);g.DrawPath(pen,p);}
     }
-    public static void Text(Graphics g,string text,Rectangle r,int size,Color c,string font="Malgun Gothic")=>
-        g.DrawString(text,Font(size,font),Brush(c),r,centered);
+    public static void Text(Graphics g,string text,Rectangle r,int size,Color c,string? font=null)=>
+        g.DrawString(text,Font(size,font??Fonts.For(text)),Brush(c),r,centered);
+    static readonly StringFormat leading=new(){LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter};
+    public static void Label(Graphics g,string text,Rectangle r,int size,Color c)=>g.DrawString(text,Font(size,Fonts.For(text)),Brush(c),r,leading);
     // Base64 images are long strings. Look them up by reference first so a repaint does not hash every image again.
     static readonly Dictionary<string,Bitmap> byReference=new(ReferenceEqualityComparer.Instance);
     static readonly Dictionary<string,Bitmap> images=new();
@@ -104,13 +107,13 @@ static class Art {
     public static void Key(Graphics g,Rectangle r,Tile t,bool selected,bool editor){
         if(t.Empty){
             if(editor||selected){
-                Box(g,r,12,Panel,selected?Blue:null);
+                Box(g,r,12,Panel,selected?Focus:null);
                 Text(g,"+",r,24,Soft);
             }
             return;
         }
         var ink=C(t.Ink);
-        Box(g,r,t.Radius,C(t.Fill),selected?C("#b6beff"):null);
+        Box(g,r,t.Radius,C(t.Fill),selected?Focus:null);
         bool icon=(t.Style!=2||t.Name=="") && (t.Icon!=0||t.Image!="");
         bool caption=(t.Style!=1||!icon) && t.Name!="";
         int gap=caption&&icon? t.Size+10:0;
@@ -132,38 +135,6 @@ static class Art {
     }
 }
 
-class Board:Control {
-    public Profile Model=new();
-    public List<Slot> Slots=new();
-    public int Selected=-1;
-    public Action<int>? Pick;
-    public Action<int,int>? Swap;
-    int from=-1,over=-1;
-    Point start;
-    public Board(){DoubleBuffered=true;Size=new(660,368);Cursor=Cursors.Hand;BackColor=Art.Night;}
-    protected override void OnPaint(PaintEventArgs e){
-        Art.Quality(e.Graphics);
-        foreach(var s in Slots)Art.Key(e.Graphics,s.Rect,Model.Tiles[s.Index],s.Index==Selected||s.Index==over,true);
-    }
-    int At(Point p)=>Slots.Find(s=>s.Rect.Contains(p))?.Index??-1;
-    protected override void OnMouseDown(MouseEventArgs e){
-        if(e.Button!=MouseButtons.Left)return;
-        start=e.Location;from=At(start);if(from>=0)Pick?.Invoke(from);
-    }
-    protected override void OnMouseMove(MouseEventArgs e){
-        if(from<0 || e.Button!=MouseButtons.Left)return;
-        if(Math.Abs(start.X-e.X)+Math.Abs(start.Y-e.Y)<7)return;
-        over=At(e.Location);Cursor=Cursors.SizeAll;Invalidate();
-    }
-    protected override void OnMouseUp(MouseEventArgs e){
-        int to=At(e.Location);
-        if(from>=0 && over>=0 && to>=0 && to!=from)Swap?.Invoke(from,to);
-        ClearDrag();
-    }
-    void ClearDrag(){from=over=-1;Cursor=Cursors.Hand;Invalidate();}
-    protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture)ClearDrag();}
-}
-
 class DisplayView:IDisposable {
     readonly TouchPanel window=new();
     readonly System.Windows.Forms.Timer hold=new(){Interval=700};
@@ -171,11 +142,18 @@ class DisplayView:IDisposable {
     internal Func<Part[],bool>? SaveHome;
     bool CanArrange(Point point){
         if(Editing||Draft!=null||widgets.Details>=0)return false;
-        int id=PanelLayout.Hit(Data.Layout,point);
+        int id=PanelLayout.Hit(Compose(),point);
         return id!=PanelLayout.Volume&&id!=PanelLayout.Ram;
     }
     internal Part[] Compose()=>PanelLayout.Compose(Data.Layout,Data.Profiles[Current]);
-    internal string? LayoutError(Part[] parts)=>PanelLayout.Error(parts);
+    internal string? LayoutError(Part[] parts)=>PanelLayout.Error(parts)??PanelLayout.Conflict(Data,Current,parts);
+    internal bool Pinned(int id)=>id<PanelLayout.Buttons&&!Data.Profiles[Current].Own.ContainsKey(id);
+    // A new item needs an ID that no other profile shows.
+    internal int Allocate(Part[] parts,int template)=>PanelLayout.Allocate(parts.Select((p,i)=>
+        i<PanelLayout.Buttons&&p.Hidden&&Data.Profiles.Any(x=>x.Own.TryGetValue(i,out var own)&&!own.Hidden)?p with{Hidden=false}:p).ToArray(),template);
+    // Animated pictures advance only while visible. Other profiles' pictures stay loaded for the next slide.
+    bool FrameVisible(int id)=>offset!=0||Home?.PreviewFrames==true||!(Home?.Parts??Draft??Compose())[id].Hidden;
+    bool FrameNeeded(int id,string asset)=>Data.Profiles.Any(p=>p.Own.TryGetValue(id,out var own)&&!own.Hidden&&own.Asset==asset);
     internal void FitButtons(Part[] parts)=>PanelLayout.FitButtons(parts,Data.Profiles[Current]);
     internal string PartName(int i,Part[] parts)=>parts[i].Interaction?.Name is {Length:>0} name?name:
         parts[i].Interaction!=null?"버튼":parts[i].Caption is {Length:>0} title?title:PanelLayout.Label(i);
@@ -204,14 +182,14 @@ class DisplayView:IDisposable {
     long until;
     public Deck Data=new();
     public Part[]? Draft;
-    Part[] Layout=>Draft??Data.Layout;
+    Part[] Layout=>Draft??Compose();
     int VolumeX(Point p)=>PanelLayout.Map(Layout,PanelLayout.Volume,p).X;
     public int Current;
     public Action<int>? Changed;
     public bool Editing=true;
     public TouchPanel Window=>window;
     public DisplayView(){
-        widgets=new(window);
+        widgets=new(window){FrameVisible=FrameVisible,FrameNeeded=FrameNeeded};
         shortcuts=new(window,text=>{if(origin==null&&!Editing)Feedback(text);});
         window.Text="Mercury · 터치 패널";
         window.FormBorderStyle=FormBorderStyle.None;
@@ -361,31 +339,34 @@ class DisplayView:IDisposable {
         if(Home!=null)Home.Paint(g);else Render(g,Draft??Compose());
     }
     internal void Render(Graphics g,Part[] parts){
-        void Icons(Part[] items,int profile,int shift){
-            for(int i=PanelLayout.Buttons;i<items.Length;i++){
-                if(items[i].Hidden||items[i].Area.IsEmpty)continue;
-                var r=Rectangle.Inflate(items[i].Area,-5,-5);r.Offset(shift,0);
-                Art.Key(g,r,items[i].Interaction!,profile==Current&&pressed==i,false);
-            }
-        }
-        int shift=offset*1024/672;
-        Icons(parts,Current,-shift);
-        int neighbor=Current+Math.Sign(shift);
-        if(shift!=0&&neighbor is >=0 and <3)
-            Icons(PanelLayout.Compose(Data.Layout,Data.Profiles[neighbor]),neighbor,Math.Sign(shift)*1024-shift);
-        for(int i=0;i<PanelLayout.Buttons;i++){
-            var part=parts[i];
-            if(part.Hidden)continue;
-            if(part.Interaction is Tile tile){Art.Key(g,Rectangle.Inflate(part.Area,-5,-5),tile,pressed==i,false);continue;}
+        void Item(int i,Part part,bool down){
+            if(part.Interaction is Tile tile){Art.Key(g,Rectangle.Inflate(part.Area,-5,-5),tile,down,false);return;}
             PanelLayout.Draw(g,i,part,()=>{
                 if(PanelLayout.Optional(i))widgets.Paint(g,i,part);
                 else if(i==PanelLayout.Profiles)DrawProfiles(g,part);
             });
         }
+        // Profile buttons and unpinned items move with the finger.
+        void Page(Part[] items,int profile,int dx){
+            var own=Data.Profiles[profile].Own;
+            for(int i=0;i<items.Length;i++){
+                var part=items[i];
+                if(part.Hidden||part.Area.IsEmpty||i<PanelLayout.Buttons&&!own.ContainsKey(i))continue;
+                if(dx!=0)part=part with{Area=part.Area with{X=part.Area.X+dx}};
+                Item(i,part,profile==Current&&pressed==i);
+            }
+        }
+        int shift=offset*1024/672;
+        Page(parts,Current,-shift);
+        int neighbor=Current+Math.Sign(shift);
+        if(shift!=0&&neighbor is >=0 and <3)
+            Page(PanelLayout.Compose(Data.Layout,Data.Profiles[neighbor]),neighbor,Math.Sign(shift)*1024-shift);
+        for(int i=0;i<PanelLayout.Buttons;i++)
+            if(!parts[i].Hidden&&Pinned(i))Item(i,parts[i],pressed==i);
         if(widgets.Details>=0)widgets.PaintDetails(g,parts[3+widgets.Details].Highlight);
         if(memoryNotice&&message!=""){
             Rectangle banner=new(212,516,600,64);
-            Art.Box(g,banner,22,Art.Panel,Art.Ink);
+            Art.Box(g,banner,12,Art.Panel,Art.Ink);
             Art.Text(g,message,banner,22,Art.Ink);
         }
     }
@@ -394,7 +375,7 @@ class DisplayView:IDisposable {
         Art.Box(g,new(0,0,w,h),part.Radius,part.Background);
         Art.Box(g,new(Math.Clamp((Current*672+offset)*w/2016,0,w-w/3),0,w/3,h),part.Radius,part.Highlight);
         for(int i=0;i<3;i++)Art.Text(g,Deck.Names[i],new(w*i/3,0,w/3,h),part.Font(20),part.Text);
-        if(!memoryNotice&&message!=""){Art.Box(g,new(0,0,w,h),28,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
+        if(!memoryNotice&&message!=""){Art.Box(g,new(0,0,w,h),part.Radius,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
     }
     public void Dispose(){hold.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
 }

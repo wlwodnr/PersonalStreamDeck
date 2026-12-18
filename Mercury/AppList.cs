@@ -69,11 +69,11 @@ static class ShellIcons {
 }
 
 sealed class AppList:Control {
-    const int RowHeight=118;
-    readonly VScrollBar scroll=new(){Dock=DockStyle.Right,SmallChange=RowHeight,TabStop=false};
+    const int RowHeight=118,ScrollWidth=14;
+    readonly Scroller scroll=new(){Dock=DockStyle.Right,Width=ScrollWidth};
     readonly BlockingCollection<InstalledApp> queue=new();
     readonly Dictionary<string,Bitmap?> icons=new();
-    readonly Font caption=new("Malgun Gothic",14,GraphicsUnit.Pixel);
+    readonly Font caption=Art.Font(14);
     System.Threading.Thread? worker;
     public event Action? IconReady;
     public event Action<object?,EventArgs>? SelectedIndexChanged;
@@ -81,7 +81,7 @@ sealed class AppList:Control {
     public List<InstalledApp> Items {get;}=[];
     public InstalledApp? SelectedItem=>selected>=0 && selected<Items.Count?Items[selected]:null;
     int selected=-1,hover=-1;
-    int GridWidth=>Math.Max(1,ClientSize.Width-SystemInformation.VerticalScrollBarWidth);
+    int GridWidth=>Math.Max(1,ClientSize.Width-ScrollWidth);
     int Columns=>Math.Max(1,GridWidth/112);
     [System.ComponentModel.DefaultValue(-1)]
     internal int SelectedIndex {
@@ -151,7 +151,7 @@ sealed class AppList:Control {
         if(hover!=index){hover=index;Invalidate();}
     }
     protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=-1;Invalidate();}
-    void ScrollTo(int top)=>scroll.Value=Math.Clamp(top,0,scroll.Maximum-scroll.LargeChange+1);
+    void ScrollTo(int top)=>scroll.Value=Math.Clamp(top,0,Math.Max(0,scroll.Maximum-scroll.LargeChange+1));
     protected override void OnMouseWheel(MouseEventArgs e){
         ScrollTo(scroll.Value-e.Delta*RowHeight/120);
         if(e is HandledMouseEventArgs wheel)wheel.Handled=true;
@@ -204,19 +204,19 @@ sealed class AppList:Control {
             if(!e.ClipRectangle.IntersectsWith(r))continue;
             var a=Items[i];
             bool active=i==selected;
-            if(active||hover==i)Art.Box(g,Rectangle.Inflate(r,-4,-3),10,
-                active?Art.C("#393956"):Art.C("#2b2b40"),active?Art.C("#95a2ff"):null);
+            if(active||hover==i)Art.Box(g,Rectangle.Inflate(r,-4,-3),8,
+                Art.Control,active?Art.Focus:null);
             var rect=new Rectangle(r.X+(r.Width-64)/2,r.Y+8,64,64);
             if(GetIcon(a) is Bitmap image)g.DrawImage(image,rect);
             else Art.Text(g,"\uECAA",rect,42,Art.Soft,"Segoe MDL2 Assets");
-            TextRenderer.DrawText(g,a.Title,caption,new Rectangle(r.X+5,r.Y+74,r.Width-10,39),Art.Ink,
+            TextRenderer.DrawText(g,a.Title,caption,new Rectangle(r.X+5,r.Y+74,r.Width-10,34),Art.Ink,
                 TextFormatFlags.WordBreak|TextFormatFlags.HorizontalCenter|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding);
         }
     }
     protected override void Dispose(bool disposing){
         if(disposing&&!IsDisposed){
             if(worker==null)queue.Dispose();else queue.CompleteAdding();
-            caption.Dispose();foreach(var icon in icons.Values)icon?.Dispose();
+            foreach(var icon in icons.Values)icon?.Dispose();
         }
         base.Dispose(disposing);
     }

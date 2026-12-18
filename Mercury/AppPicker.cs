@@ -87,8 +87,9 @@ static class AppCatalog {
 
 class AppPicker:Form {
     readonly AppList list=new();
-    readonly CheckBox removal=new(){Text="제거 도구 표시",AutoSize=true};
-    readonly TextBox search=new(){PlaceholderText="프로그램 이름, 버전 또는 경로 검색",BackColor=Art.Panel,ForeColor=Art.Ink,BorderStyle=BorderStyle.FixedSingle};
+    readonly Toggle removal=new(){Text="제거 도구 표시"};
+    readonly TextField searchField=new();
+    TextBox search=>searchField.Box;
     readonly Label status=new(){ForeColor=Art.Soft,Text="Windows 앱 목록을 읽는 중…"};
     readonly Label choice=new(){AutoEllipsis=true,UseMnemonic=false};
     readonly Pill apply=new(){Text="선택 적용",Accent=true,Enabled=false};
@@ -97,7 +98,7 @@ class AppPicker:Form {
     public Image? SelectedIcon=>list.CurrentIcon;
     public AppPicker(string current){
         Text="설치된 프로그램 선택";BackColor=Art.Night;ForeColor=Art.Ink;
-        Font=Art.Font(16);
+        Font=Art.Font(16);Theme.Frame(this);search.PlaceholderText="프로그램 이름, 버전 또는 경로 검색";
         AutoScaleMode=AutoScaleMode.None;
         var area=Screen.PrimaryScreen!.WorkingArea;
         ClientSize=new(Math.Min(1200,area.Width-48),Math.Min(800,area.Height-80));
@@ -108,12 +109,12 @@ class AppPicker:Form {
         var guide=new Label{Text="아이콘을 고른 뒤 ‘선택 적용’을 누르거나 Enter 키를 누르세요.",ForeColor=Art.Soft};
         var details=new AppDetails(list);
         var cancel=new Pill{Text="취소",DialogResult=DialogResult.Cancel};
-        Controls.AddRange([header,guide,search,status,removal,list,details,choice,cancel,apply]);
+        Controls.AddRange([header,guide,searchField,status,removal,list,details,choice,cancel,apply]);
         void Arrange(){
             int w=ClientSize.Width,h=ClientSize.Height,split=Math.Min(w-410,Math.Max(w-540,(int)(w*.62)));
             header.SetBounds(24,16,190,40);guide.SetBounds(217,24,w-240,32);
-            search.SetBounds(24,69,split-34,32);status.SetBounds(split+12,70,w-split-210,28);
-            removal.SetBounds(w-173,69,150,28);
+            searchField.SetBounds(24,65,split-34,38);status.SetBounds(split+12,70,w-split-210,28);
+            removal.SetBounds(w-184,69,160,28);
             list.SetBounds(24,117,split-34,h-202);
             details.SetBounds(split+12,117,w-split-36,h-202);
             choice.SetBounds(24,h-54,w-338,34);

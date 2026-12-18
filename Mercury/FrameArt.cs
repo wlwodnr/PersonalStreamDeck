@@ -87,13 +87,15 @@ sealed partial class Widgets {
     readonly Dictionary<int,(string Asset,FrameArt? Image)> photos=new();
     readonly System.Windows.Forms.Timer animation=new(){Interval=32};
     internal event Action? FrameChanged;
+    internal Func<int,bool> FrameVisible=_=>true;
+    internal Func<int,string,bool> FrameNeeded=(_,_)=>false;
     void Animate(){
         bool changed=false;
-        foreach(var photo in photos.Values)if(photo.Image?.Tick()==true)changed=true;
+        foreach(var (id,photo) in photos)if(photo.Image is {Animated:true} image&&FrameVisible(id)&&image.Tick())changed=true;
         if(changed){window.Invalidate();FrameChanged?.Invoke();}
     }
     internal void TrimFrames(Part[] parts,bool preview){
-        foreach(var i in photos.Keys.ToArray())if(!preview&&parts[i].Hidden||photos[i].Asset!=parts[i].Asset){
+        foreach(var i in photos.Keys.ToArray())if((!preview&&parts[i].Hidden||photos[i].Asset!=parts[i].Asset)&&!FrameNeeded(i,photos[i].Asset)){
             photos[i].Image?.Dispose();photos.Remove(i);
         }
         if(!photos.Values.Any(p=>p.Image?.Animated==true))animation.Stop();
@@ -132,7 +134,7 @@ sealed partial class Widgets {
             line.Color=Color.FromArgb(n%5==0?215:80,part.Text);
             if(part.Design==2){
                 var p=At(n,.84f);
-                Art.Text(g,(n==0?12:n/5).ToString(),new((int)p.X-20,(int)p.Y-14,40,28),Math.Clamp((int)(r*.2f),10,18),part.Text,"Segoe UI");
+                Art.Text(g,(n==0?12:n/5).ToString(),new((int)p.X-20,(int)p.Y-14,40,28),Math.Clamp((int)(r*.2f),10,18),part.Text);
             }else g.DrawLine(line,At(n,n%5==0?.84f:.95f),At(n,1));
         }
         void Hand(double value,float length,float width,Color color){
@@ -146,7 +148,7 @@ sealed partial class Widgets {
     static void Calendar(Graphics g,Part p,int w,int h,DateTime now){
         if(p.Design==1||w<200){
             Art.Text(g,now.ToString("M월 ddd",Korean),new(0,h/2-38,w,26),p.Font(15),p.Highlight);
-            Art.Text(g,now.Day.ToString(),new(0,h/2-18,w,56),p.Font(38),p.Text,"Segoe UI Semibold");return;
+            Art.Text(g,now.Day.ToString(),new(0,h/2-18,w,56),p.Font(38),p.Text);return;
         }
         bool week=p.Design==2||h<150;
         int start=(int)new DateTime(now.Year,now.Month,1).DayOfWeek;
@@ -161,8 +163,8 @@ sealed partial class Widgets {
                 int day=week?now.Day-(int)now.DayOfWeek+n:row*7+n-start+1;
                 if(day<1||day>days)continue;
                 var cell=new Rectangle(x,32+(row+1)*dy,dx,dy);
-                if(day==now.Day)Art.Box(g,cell,12,p.Highlight);
-                Art.Text(g,day.ToString(),cell,Math.Clamp(dy-4,12,17),day==now.Day?Art.Night:p.Text,"Segoe UI");
+                if(day==now.Day)Art.Box(g,cell,99,p.Highlight);
+                Art.Text(g,day.ToString(),cell,Math.Clamp(dy-4,12,17),day==now.Day?Art.Night:p.Text);
             }
         }
     }

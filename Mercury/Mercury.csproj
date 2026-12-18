@@ -9,6 +9,7 @@
     <AssemblyName>MercuryDeck</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Fonts\*.*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="D-1.png" LogicalName="preview" />
     <Using Remove="System.Threading" />
   </ItemGroup>

@@ -24,7 +24,7 @@ sealed class AppDetails:Panel {
         }
         RichTextBox Value(int y,int height){
             var t=new RichTextBox{ReadOnly=true,Multiline=true,WordWrap=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,
-                BackColor=Art.Panel,ForeColor=Art.Ink,BorderStyle=BorderStyle.None,Font=Art.Font(17,"Segoe UI")};
+                BackColor=Art.Panel,ForeColor=Art.Ink,BorderStyle=BorderStyle.None,Font=Art.Font(17)};Theme.DarkScroll(t);
             Add(t,24,y,492,height);return t;
         }
         Add(icon,24,28,48,48,false);

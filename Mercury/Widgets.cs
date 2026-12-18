@@ -106,11 +106,11 @@ sealed partial class Widgets:IDisposable {
             if(part.Design!=0){
                 int y=h/2;
                 var valText=current.At(i) is int percent?$"{percent}%":"—";
-                Art.Text(g,Names[i],new(0,y-39,w/2,36),part.Font(w<130?14:19),ink,"Segoe UI");
-                Art.Text(g,valText,new(w/2,y-39,w/2,36),part.Font(w<130?16:23),part.Highlight,"Segoe UI Semibold");
+                Art.Text(g,Names[i],new(0,y-39,w/2,36),part.Font(w<130?14:19),ink);
+                Art.Text(g,valText,new(w/2,y-39,w/2,36),part.Font(w<130?16:23),part.Highlight);
                 if(part.Design==1){
                     int n=w<130?10:20;
-                    for(int k=0;k<n;k++)Art.Box(g,new(10+k*(w-20)/n,y+7,(w-20)/n-2,20),3,k*100<(current.At(i)??0)*n?part.Highlight:Art.C("#454159"));
+                    for(int k=0;k<n;k++)Art.Box(g,new(10+k*(w-20)/n,y+7,(w-20)/n-2,20),3,k*100<(current.At(i)??0)*n?part.Highlight:Art.Track);
                 }else{
                     using var stroke=new Pen(part.Highlight,2);
                     using var baseLine=new Pen(Color.FromArgb(100,part.Highlight));
@@ -130,18 +130,18 @@ sealed partial class Widgets:IDisposable {
                     1=>current.Temp is uint t?$"{t} °C":"그래픽",
                     _=>current.Total>0?$"{current.Used/1073741824d:0.0} GB":"메모리"
                 };
-                Art.Text(g,Names[i],new(w/2,h/2-32,w/2-8,36),part.Font(21),ink,"Segoe UI Semibold");
+                Art.Text(g,Names[i],new(w/2,h/2-32,w/2-8,36),part.Font(21),ink);
                 Art.Text(g,detail,new(w/2,h/2+3,w/2-8,28),part.Font(14),part.Highlight);
             }
             float scale=Math.Min(wide?w/2:w,h)/120f;
             g.TranslateTransform(wide?w/4:w/2,h/2);g.ScaleTransform(scale,scale);
-            using var pen=new Pen(Art.C("#403B52"),6){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            using var pen=new Pen(Art.Track,6){StartCap=LineCap.Round,EndCap=LineCap.Round};
             var ring=new Rectangle(-49,-49,98,98);
             g.DrawEllipse(pen,ring);
             int? val=current.At(i);
             if(val>0){pen.Color=part.Highlight;g.DrawArc(pen,ring,-90f,Math.Min(val.Value,100)*3.6f);}
-            if(!wide)Art.Text(g,Names[i],new(-48,-32,96,28),part.Font(17),ink,"Segoe UI");
-            Art.Text(g,val==null?"—":$"{val}%",new(-48,wide?-21:-8,96,42),part.Font(wide?29:25),ink,"Segoe UI");
+            if(!wide)Art.Text(g,Names[i],new(-48,-32,96,28),part.Font(17),ink);
+            Art.Text(g,val==null?"—":$"{val}%",new(-48,wide?-21:-8,96,42),part.Font(wide?29:25),ink);
         }else if(id==PanelLayout.Clock){
             var now=DateTime.Now;
             int size=Math.Min(part.Font(60),Math.Min(w/3,h/2));
@@ -149,19 +149,18 @@ sealed partial class Widgets:IDisposable {
                 for(int k=0;k<2;k++){
                     var tile=new Rectangle(4+k*w/2,h/2-size/2-7,w/2-8,size+14);
                     Art.Box(g,tile,10,Color.FromArgb(34,255,255,255));
-                    Art.Text(g,now.ToString(k==0?"HH":"mm"),tile,(int)(size*.78f),k==0?ink:part.Highlight,"Segoe UI Semibold");
-                    using var seam=new Pen(part.Background,2);g.DrawLine(seam,tile.Left,h/2,tile.Right,h/2);
+                    Art.Text(g,now.ToString(k==0?"HH":"mm"),tile,(int)(size*.78f),k==0?ink:part.Highlight);
                 }
                 return;
             }
             if(part.Design==2){
-                Art.Text(g,now.ToString("HH:mm"),new(0,h/2-size/2-17,w,size+12),Math.Min(size,w/4),part.Highlight,"Consolas");
+                Art.Text(g,now.ToString("HH:mm"),new(0,h/2-size/2-17,w,size+12),Math.Min(size,w/4),part.Highlight);
                 Art.Box(g,new(12,h/2+size/2+3,w-24,4),2,Art.Panel);
                 Art.Box(g,new(12,h/2+size/2+3,(w-24)*(now.Second+1)/60,4),2,part.Highlight);return;
             }
             int top=Math.Max(0,(h-size-32)/4);
             Art.Text(g,now.ToString(w<160?"M.d ddd":"M월 d일 dddd",Korean),new(0,top,w,24),part.Font(w<160?12:16),ink);
-            Art.Text(g,now.ToString("HH:mm"),new(0,top+19,w,size+14),size,ink,"Segoe UI Light");
+            Art.Text(g,now.ToString("HH:mm"),new(0,top+23,w,size+14),size,ink);
         }else if(id==PanelLayout.Media){
             bool compact=h<100;
             int y=h*72/100,radius=compact?19:28;
@@ -171,7 +170,7 @@ sealed partial class Widgets:IDisposable {
                     Art.Box(g,cover,28,Art.Night,part.Highlight);Art.Box(g,Rectangle.Inflate(cover,-18,-18),10,part.Highlight);
                 }else if(player.Cover!=null)g.DrawImage(player.Cover,cover);
                 else{
-                    Art.Box(g,cover,12,Art.C("#504272"));
+                    Art.Box(g,cover,12,Art.Plum);
                     Art.Text(g,"\uE8D6",cover,26,ink,"Segoe MDL2 Assets");
                 }
                 if(player.Artist!="")Art.Text(g,player.Artist,new(75,h/4,w-80,28),part.Font(14),Art.Soft);
@@ -187,25 +186,25 @@ sealed partial class Widgets:IDisposable {
             Color accent=audio.Muted?ink:part.Highlight;
             int x=w*67/320,bar=w*168/320;
             Art.Text(g,audio.Muted?"\uE74F":"\uE767",new(0,0,w/5,h),22,accent,"Segoe MDL2 Assets");
-            Art.Box(g,new(x,h/2-4,bar,8),4,Art.C("#635b79"));
+            if(part.Design!=1)Art.Box(g,new(x,h/2-4,bar,8),4,Art.Track);
             int length=(int)Math.Round(bar*volume/100d);
             if(part.Design==1){
-                for(int k=0;k<20;k++)Art.Box(g,new(x+k*bar/20,h/2-11,bar/20-1,22),2,k*5<volume?accent:Art.Night);
+                for(int k=0;k<20;k++)Art.Box(g,new(x+k*bar/20,h/2-11,bar/20-1,22),2,k*5<volume?accent:Art.Track);
             }else if(part.Design==2&&length>0){
                 using var gradient=new LinearGradientBrush(new Rectangle(x,h/2-5,bar,10),Art.Blue,accent,0f);
-                g.FillRectangle(gradient,x,h/2-5,length,10);
+                using var shape=Art.Shape(new(x,h/2-4,length,8),4);g.FillPath(gradient,shape);
             }else if(length>0)Art.Box(g,new(x,h/2-4,length,8),4,accent);
-            if(audio.Percent!=null)Art.Box(g,new(x+length-9,h/2-9,18,18),9,ink);
+            if(audio.Percent!=null&&part.Design!=1)Art.Box(g,new(x+length-9,h/2-9,18,18),9,ink);
             Art.Text(g,audio.Percent==null?"—":$"{volume}%",new(w*3/4,0,w/4,h),part.Font(w<250?14:17),ink);
         }
     }
     public void PaintDetails(Graphics g,Color highlight){
         int id=Details;
-        Art.Box(g,new(348,148,660,368),14,Art.Panel);
+        Art.Box(g,new(348,148,660,368),12,Art.Panel);
         Art.Text(g,Names[id]+" 사용률",new(367,166,160,40),22,Art.Ink);
         Art.Text(g,"최근 60초",new(773,169,130,36),16,Art.Soft);
         Art.Text(g,"\uE8BB",new(934,155,64,64),19,Art.Ink,"Segoe MDL2 Assets");
-        using var line=new Pen(Art.C("#474357"));
+        using var line=new Pen(Art.Track);
         for(int i=0;i<=4;i++){
             int y=231+48*i;
             g.DrawLine(line,420,y,980,y);

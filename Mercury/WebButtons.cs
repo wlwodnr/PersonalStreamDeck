@@ -98,12 +98,12 @@ static class WebButtons {
 
 partial class Editor {
     readonly List<WebButtons.Browser> browsers=WebButtons.Installed();
-    readonly Pill browserButton,fetchIcon;
     void ChooseBrowser(){
-        var menu=new ContextMenuStrip();
-        void Select(string path)=>Change(()=>key.Browser=path);
+        if(key is not Tile tile)return;
+        var menu=Theme.Menu();
+        void Select(string path)=>EditTile(t=>t.Browser=path);
         foreach(var b in browsers){
-            var choice=new ToolStripMenuItem(b.Name){Checked=b.Path==key.Browser};
+            var choice=new ToolStripMenuItem(b.Name){Checked=b.Path==tile.Browser};
             choice.Click+=(_,_)=>Select(b.Path);menu.Items.Add(choice);
         }
         menu.Items.Add("다른 브라우저 선택…",null,(_,_)=>{
@@ -114,23 +114,24 @@ partial class Editor {
         menu.Show(browserButton,0,browserButton.Height);
     }
     internal async void FetchIcon(){
-        var tile=key;var url=tile.Target;var original=tile.Image;
+        if(key is not Tile tile)return;
+        var place=(display.Current,id);var url=tile.Target;var original=tile.Image;
         if(!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.Scheme is not ("http" or "https")){
-            info.Text="http:// 또는 https:// 주소를 입력하세요.";return;
+            Note("http:// 또는 https:// 주소를 입력하세요.",true);return;
         }
         fetchIcon.Enabled=false;fetchIcon.Text="불러오는 중…";
-        bool Same()=>!IsDisposed&&ReferenceEquals(tile,key)&&tile.Action==2&&tile.Target==url&&tile.Image==original;
+        bool Same()=>!IsDisposed&&place==(display.Current,id)&&key is {Action:2} now&&now.Target==url&&now.Image==original;
         try{
             var image=await WebButtons.Fetch(url);
             if(!Same())return;
-            Change(()=>{
-                tile.Image=image;tile.Icon=0;
-                if(tile.Style==2)tile.Style=0;
-                if(tile.Name=="")tile.Name=uri.Host;
+            EditTile(t=>{
+                t.Image=image;t.Icon=0;
+                if(t.Style==2)t.Style=0;
+                if(t.Name=="")t.Name=uri.Host;
             });
-            info.Text="사이트 아이콘을 적용했어요.";
+            Note("사이트 아이콘을 적용했어요.");
         }catch(Exception){
-            if(Same())info.Text="사이트 아이콘을 가져오지 못했어요. 이미지 선택으로 직접 지정할 수 있어요.";
+            if(Same())Note("사이트 아이콘을 가져오지 못했어요. 이미지 선택으로 직접 지정할 수 있어요.",true);
         }finally{if(!IsDisposed){fetchIcon.Text="아이콘 가져오기";fetchIcon.Enabled=true;}}
     }
 }

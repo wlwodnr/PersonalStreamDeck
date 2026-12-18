@@ -1,6 +1,6 @@
 using System.Drawing.Drawing2D;
 
-record Part(Rectangle Area,string Fill="#222231",string Ink="#EDEDF3",string Accent="#BDA3FC",int Radius=16,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture="",int Design=0,string Asset="",Tile? Interaction=null,string Caption=""){
+record Part(Rectangle Area,string Fill="#1E1E2A",string Ink="#EDEDF3",string Accent="#9CB4E8",int Radius=12,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture="",int Design=0,string Asset="",Tile? Interaction=null,string Caption=""){
     public int Font(int size)=>(int)Math.Round(size*FontPercent/100d);
     public Color Text=>Art.C(Ink);
     public Color Highlight=>Art.C(Accent);
@@ -12,26 +12,27 @@ static class PanelLayout {
     public static readonly string[] Names=["시계 · 날짜","미디어","음량","CPU","GPU","RAM","","프로필 표시줄","프레임 1","프레임 2","프레임 3","프레임 4","달력","아날로그 시계",..Enumerable.Range(5,Buttons-Extra).Select(i=>$"프레임 {i}")];
     public static bool Repeatable(int id)=>id is >=Frame and <Calendar or >=Extra and <Buttons;
     public static int Allocate(Part[] parts,int template){
+        if(template==Buttons)return Array.FindIndex(parts,Buttons,p=>p.Interaction!.Empty);
         if(!Repeatable(template))return template;
         for(int i=template;i<Buttons;i++)if(Repeatable(i)&&parts[i].Hidden)return i;
         return -1;
     }
-    public static Part Create(int template,int id)=>template==Extra
-        ?Defaults[id] with{Interaction=new Tile{Name="새 버튼",Icon=31,Action=1}}
+    public static Part Create(int template,int id)=>template is Extra or Buttons
+        ?Defaults[Extra] with{Interaction=new Tile{Name="새 버튼",Icon=31,Action=1}}
         :Defaults[id];
     public static bool Optional(int id)=>id is >=0 and <=Ram or >=Frame and <Buttons;
     public static readonly int[] Gallery=[0,1,2,3,4,5,Calendar,Dial,Frame,Extra];
     public static readonly Part[] Templates=[
-        new(new(16,16,320,262),"#34264E","#FFFFFF",Radius:18),
-        new(new(16,278,320,150),"#2C283F",Accent:"#685997",Radius:18),
-        new(new(16,428,320,58),"#2C283F",Radius:18),
-        new(new(348,16,220,120)),new(new(568,16,220,120),Accent:"#72D6C1"),new(new(788,16,220,120),Accent:"#8EAEFF"),
+        new(new(16,16,320,262),"#34264E","#FFFFFF"),
+        new(new(16,278,320,150),Accent:"#4B4876"),
+        new(new(16,428,320,58)),
+        new(new(348,16,220,120)),new(new(568,16,220,120)),new(new(788,16,220,120)),
         new(new(16,500,320,84),Accent:"#C3C3CC",Hidden:true),
-        new(new(348,528,660,56),Ink:"#FFFFFF",Accent:"#5266EB",Radius:28),
+        new(new(348,528,660,56),Ink:"#FFFFFF",Accent:"#5266EB",Radius:40),
         new(new(0,0,W,H),Hidden:true),new(new(0,0,W,H),Hidden:true),
         new(new(0,0,W,H),Hidden:true),new(new(0,0,W,H),Hidden:true),
-        new(new(0,0,2*W,2*H),"#302438",Accent:"#FF9DAD",Hidden:true),
-        new(new(0,0,2*W,2*H),"#1D3035",Accent:"#83E3C8",Hidden:true),
+        new(new(0,0,2*W,2*H),Hidden:true),
+        new(new(0,0,2*W,2*H),Hidden:true),
         ..Enumerable.Repeat(new Part(new(0,0,W,H),Hidden:true),Buttons-Extra)
     ];
     public const int Cols=9,Rows=6,W=110,H=96,Left=17,Top=12;
@@ -65,6 +66,7 @@ static class PanelLayout {
         return parts.Select((p,i)=>p with{Area=Initial[i]}).ToArray();
     }
     public static string? Error(Part[] parts){
+        string Name(int i)=>parts[i].Interaction?.Name is {Length:>0} name?name:Label(i);
         if(parts.Length!=Buttons&&parts.Length!=Buttons+24)return "구성 요소 수가 맞지 않아요.";
         for(int i=0;i<parts.Length;i++){
             var p=parts[i];
@@ -80,7 +82,7 @@ static class PanelLayout {
                 r.Width>1024-r.X||r.Height>600-r.Y)return Label(i)+" 영역이 화면을 벗어났어요.";
             if(p.Hidden)continue;
             for(int j=0;j<i;j++)if(!parts[j].Hidden&&r.IntersectsWith(parts[j].Area))
-                return $"{Label(j)} · {Label(i)} 영역이 겹쳐요.";
+                return $"{Name(j)} · {Name(i)} 영역이 겹쳐요.";
         }
         if(FreeCount(parts)==0)return "버튼을 놓을 공간이 없어요.";
         return null;
@@ -92,9 +94,13 @@ static class PanelLayout {
         for(int i=0;i<Buttons;i++)if(!parts[i].Hidden)count-=parts[i].Area.Width/W*(parts[i].Area.Height/H);
         return count;
     }
+    public static Rectangle Cell(int n)=>Slots[n];
+    public static int FreeCell(Part[] parts)=>Array.FindIndex(Slots,s=>!parts.Any(p=>!p.Hidden&&p.Area.IntersectsWith(s)));
+    public static int FreeCells(Part[] parts)=>Math.Max(0,FreeCount(parts)-parts.Skip(Buttons).Count(p=>!p.Hidden));
     public static Part[] Compose(Part[] widgets,Profile profile){
         Part[] result=new Part[Buttons+profile.Tiles.Length];
         Array.Copy(widgets,result,Buttons);
+        foreach(var own in profile.Own)result[own.Key]=own.Value;
         for(int n=0;n<profile.Tiles.Length;n++){
             int cell=profile.Cells[n];
             result[Buttons+n]=new(cell<0?Rectangle.Empty:Slots[cell],Interaction:profile.Tiles[n]);
@@ -107,7 +113,7 @@ static class PanelLayout {
         for(int n=0;n<profile.Tiles.Length;n++){
             int index=Buttons+n;
             var part=parts[index];
-            bool hidden=n>=profile.Columns*profile.Rows||part.Interaction!.Empty||available<=0;
+            bool hidden=part.Interaction!.Empty||part.Interaction.Stored||available<=0;
             if(!hidden)available--;
             if(part.Hidden!=hidden)parts[index]=part with{Hidden=hidden};
         }
@@ -133,21 +139,58 @@ static class PanelLayout {
             parts[i]=parts[i] with{Area=Slots[index]};taken[index]=true;
         }
     }
+    // Pinned items go to the shared layout, the others stay with the edited profile.
     public static void Store(Deck data,int profile,Part[] parts){
-        foreach(var p in data.Profiles){
-            if(p==data.Profiles[profile])continue;
-            var prior=Compose(data.Layout,p);
-            Array.Copy(parts,prior,Buttons);
+        var me=data.Profiles[profile];
+        var others=data.Profiles.Where(p=>p!=me).Select(p=>(Profile:p,Parts:Compose(data.Layout,p))).ToArray();
+        Part[] shared=[..data.Layout];
+        for(int i=0;i<Buttons;i++)
+            if(me.Own.ContainsKey(i))me.Own[i]=parts[i];else shared[i]=parts[i];
+        // Once every profile has removed an item, its ID can be used again.
+        foreach(int i in me.Own.Keys.ToArray())
+            if(data.Profiles.All(p=>!p.Own.TryGetValue(i,out var own)||own.Hidden))
+                foreach(var p in data.Profiles)p.Own.Remove(i);
+        data.Layout=shared;
+        foreach(var (p,prior) in others){
+            for(int i=0;i<Buttons;i++)prior[i]=p.Own.GetValueOrDefault(i)??shared[i];
             FitButtons(prior,p);
-            for(int i=Buttons;i<prior.Length;i++)
-                if(!prior[i].Hidden)p.Cells[i-Buttons]=Array.IndexOf(Slots,prior[i].Area);
+            SaveCells(p,prior);
         }
-        data.Layout=parts[..Buttons];
+        for(int i=Buttons;i<parts.Length;i++)if(parts[i].Interaction is Tile tile)me.Tiles[i-Buttons]=tile;
+        SaveCells(me,parts);
+    }
+    static void SaveCells(Profile p,Part[] parts){
         for(int i=Buttons;i<parts.Length;i++)
-            {
-                if(!parts[i].Hidden)data.Profiles[profile].Cells[i-Buttons]=Array.IndexOf(Slots,parts[i].Area);
-                if(parts[i].Interaction is Tile tile)data.Profiles[profile].Tiles[i-Buttons]=tile;
-            }
+            if(!parts[i].Hidden)p.Cells[i-Buttons]=Array.IndexOf(Slots,parts[i].Area);
+    }
+    // A pinned item must also fit next to the items other profiles keep for themselves.
+    public static string? Conflict(Deck data,int profile,Part[] parts){
+        for(int k=0;k<data.Profiles.Length;k++){
+            var p=data.Profiles[k];
+            if(k==profile||p.Own.Count==0)continue;
+            var widgets=parts[..Buttons];
+            foreach(int i in data.Profiles[profile].Own.Keys)widgets[i]=data.Layout[i];
+            foreach(var own in p.Own)widgets[own.Key]=own.Value;
+            if(Error(widgets) is string error)return $"{Deck.Names[k]} 프로필 · {error}";
+        }
+        return null;
+    }
+    static Part Removed(int id,Part part)=>Repeatable(id)?Defaults[id]:part with{Hidden=true};
+    public static void Unpin(Deck data,int profile,int id){
+        var part=data.Layout[id];
+        foreach(var p in data.Profiles)p.Own[id]=p==data.Profiles[profile]?part:Removed(id,part);
+        data.Layout[id]=Removed(id,part);
+    }
+    public static string? Pin(Deck data,int profile,int id){
+        var part=data.Profiles[profile].Own[id];
+        for(int k=0;k<data.Profiles.Length;k++){
+            var widgets=Compose(data.Layout,data.Profiles[k])[..Buttons];
+            widgets[id]=part;
+            if(Error(widgets) is string error)return $"{Deck.Names[k]} 프로필 · {error}";
+        }
+        foreach(var p in data.Profiles)p.Own.Remove(id);
+        data.Layout[id]=part;
+        return null;
     }
     static int Round(int n,int unit)=>(int)Math.Round((double)n/unit,MidpointRounding.AwayFromZero);
     public static Part[] Drag(Part[] start,int i,Point origin,Point p,bool scale){

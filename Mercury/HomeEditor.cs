@@ -5,9 +5,8 @@ sealed class HomeEditor {
     static readonly Rectangle Canvas=new(Left,Top,799,468);
     static readonly Rectangle Cancel=new(18,8,98,50),Undo=new(128,8,120,50),Done=new(890,8,116,50);
     static readonly Rectangle Add=new(18,541,151,51),Remove=new(866,541,140,51);
-    static readonly string[] Colors=["#BDA3FC","#78D9C3","#8EAEFF","#FFAB89","#F194C0"];
-    static readonly string[] Fills=["#393150","#193E3C","#243857","#503329","#4D2943"];
-    static readonly Color Focus=Art.C("#9ABAFF");
+    static readonly string[] Colors=["#9CB4E8","#7181ED","#BDB4E8","#D9B0C6","#C3C3CC"];
+    static readonly string[] Fills=["#1E1E2A","#262A4D","#2C283F","#3A2C42","#2B2B36"];
     readonly DisplayView view;
     readonly Stack<Part[]> history=new();
     internal Part[] Parts {get;private set;}
@@ -71,7 +70,7 @@ sealed class HomeEditor {
             if(Cancel.Contains(p)){gallery=false;return;}
             if(Next.Contains(p)){tab=1-tab;return;}
             for(int k=0;k<6&&tab*6+k<PanelLayout.Gallery.Length;k++){
-                int i=PanelLayout.Allocate(Parts,PanelLayout.Gallery[tab*6+k]);
+                int i=view.Allocate(Parts,PanelLayout.Gallery[tab*6+k]);
                 if(!Card(k).Contains(p)||PanelLayout.Gallery[tab*6+k]==PanelLayout.Extra)continue;
                 if(i<0)return;
                 selected=i;
@@ -110,15 +109,15 @@ sealed class HomeEditor {
         }
     }
     static void Button(Graphics g,Rectangle area,string label,bool primary=false,bool enabled=true){
-        Art.Box(g,area,22,primary?Art.Blue:Art.Panel);
-        Art.Text(g,label,area,18,enabled?Art.Ink:Color.Gray);
+        Art.Box(g,area,26,primary?Art.Blue:Art.Control);
+        Art.Text(g,label,area,18,enabled?Art.Ink:Art.Slate);
     }
     public void Paint(Graphics g){
         Button(g,Cancel,gallery?"뒤로":"취소");
         string? invalid=view.LayoutError(Parts);
         string error=invalid??notice;
         string title=gallery?"위젯 목록":selected<0?"홈 화면 편집":view.PartName(selected,Parts)+"   ·   "+PanelLayout.Span(Item.Area);
-        Art.Text(g,error==""?title:error,new(252,6,538,52),error==""?22:18,error==""?Art.Ink:Color.LightSalmon);
+        Art.Text(g,error==""?title:error,new(252,6,538,52),error==""?22:18,error==""?Art.Ink:Art.Warn);
         if(gallery){Button(g,Next,tab==0?"사진 · 달력  ›":"‹  기본 위젯");PaintGallery(g);return;}
         Button(g,Undo,"실행 취소",false,history.Count>0);Button(g,Done,"완료",true);
         var state=g.Save();g.TranslateTransform(Left,Top);g.ScaleTransform(Scale,Scale);
@@ -126,17 +125,17 @@ sealed class HomeEditor {
         view.Render(g,Parts);
         if(selected>=0){
             var r=Item.Area;
-            Color color=invalid==null?Focus:Color.LightSalmon;
+            Color color=invalid==null?Art.Focus:Art.Warn;
             using var pen=new Pen(color,4);
-            using var path=Art.Shape(Rectangle.Inflate(r,-2,-2),19);
+            using var path=Art.Shape(Rectangle.Inflate(r,-2,-2),14);
             g.DrawPath(pen,path);
             if(Item.Interaction==null){
             Art.Box(g,Handle(r),23,color);
-            Art.Text(g,"↘",Handle(r),30,Art.Night,"Segoe UI Symbol");
+            Art.Text(g,"\uE740",Handle(r),20,Art.Night,"Segoe MDL2 Assets");
             }
         }
         g.Restore(state);
-        Button(g,Add,"＋ 위젯",true);
+        Button(g,Add,"＋ 위젯");
         if(selected<0||Item.Interaction!=null)
             Art.Text(g,selected>=0?"버튼을 빈칸으로 옮기거나 다른 버튼과 자리를 바꾸세요":"끌어서 옮기고 오른쪽 아래 화살표로 크기를 바꾸세요",new(180,539,654,56),17,Art.Soft);
         else{
@@ -155,7 +154,7 @@ sealed class HomeEditor {
             int i=PanelLayout.Gallery[tab*6+k];
             if(i==PanelLayout.Extra)continue;
             var card=Card(k);var part=PanelLayout.Repeatable(i)?PanelLayout.Defaults[i]:Parts[i];
-            Art.Box(g,card,24,Art.Panel);
+            Art.Box(g,card,12,Art.Panel);
             var preview=new Rectangle(card.X+25,card.Y+14,266,146);
             var area=part.Area;
             float factor=Math.Min(266f/area.Width,146f/area.Height);

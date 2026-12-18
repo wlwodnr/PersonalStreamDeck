@@ -6,8 +6,8 @@ record Tile {
     public string Name {get;set;}="";
     public int Icon {get;set;}
     public string Image {get;set;}="";
-    public string Fill {get;set;}="#403954";
-    public string Ink {get;set;}="#F4F1FF";
+    public string Fill {get;set;}="#35364A";
+    public string Ink {get;set;}="#EDEDF3";
     public int Size {get;set;}=18;
     public int Radius {get;set;}=12;
     public int Style {get;set;}
@@ -17,26 +17,39 @@ record Tile {
     public string AppName {get;set;}="";
     public Keys Shortcut {get;set;}
     public bool Win {get;set;}
+    // Kept from an older, smaller grid. Not on screen until the user brings it back.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Stored {get;set;}
     public bool Valid=>Icon>=0&&Icon<Labels.Length&&Action is >=0 and <=3&&Style is >=0 and <=2&&Size is >=12 and <=28&&Radius is >=0 and <=36;
     public bool Empty => Name=="" && Icon==0 && Image=="" && Action==0;
     public static readonly string[] Labels="없음 브라우저 탐색기 터미널 캡처 채팅 게임 마이크 잠금 메모 계산기 설정 녹화 복사 붙여넣기 실행취소 저장 메일 달력 사진 검색 밝기 음소거 타이머 전원 음악 재생 정지 즐겨찾기 홈 다운로드 추가 편집 삭제".Split();
     public static readonly int[] Glyphs={0,0xE774,0xE8B7,0xE756,0xE722,0xE8BD,0xE7FC,0xE720,0xE72E,0xE70B,0xE8EF,0xE713,0xE7C8,0xE8C8,0xE77F,0xE7A7,0xE74E,0xE715,0xE787,0xEB9F,0xE721,0xE706,0xE74F,0xE916,0xE7E8,0xE8D6,0xE768,0xE71A,0xE734,0xE80F,0xE896,0xE710,0xE70F,0xE74D};
 }
 
-record Slot(int Index,Rectangle Rect);
 class Profile {
-    public int Columns {get;set;}=4;
-    public int Rows {get;set;}=4;
-    public Tile[] Tiles {get;set;}=Enumerable.Range(1,24).Select(i=>new Tile{Icon=i,Name=Tile.Labels[i]}).ToArray();
+    public const int Capacity=24;
+    static Tile Starter(int n)=>new(){Icon=n+1,Name=Tile.Labels[n+1]};
+    public Profile():this(16){}
+    public Profile(int count)=>Tiles=Enumerable.Range(0,Capacity).Select(n=>n<count?Starter(n):new Tile()).ToArray();
+    public Tile[] Tiles {get;set;}
+    public int[] Cells {get;set;}=Enumerable.Repeat(-1,Capacity).ToArray();
+    // Items that are not pinned. An entry replaces the shared item with the same ID in this profile only.
+    public Dictionary<int,Part> Own {get;set;}=new();
+    internal bool Check()=>Tiles is {Length:Capacity}&&Tiles.All(t=>t is {Valid:true})&&
+        Cells is {Length:Capacity}&&Cells.All(n=>n is >=-1 and <54)&&(Columns is null or (>=2 and <=6))&&(Rows is null or (>=2 and <=4));
 
-    public int[] Cells {get;set;}=Enumerable.Repeat(-1,24).ToArray();
-    public List<Slot> Slots(){
-        double dx=672.0/Columns,dy=380.0/Rows;
-        return Enumerable.Range(0,Columns*Rows).Select(k=>{
-            int c=k%Columns,r=k/Columns;
-            return new Slot(k,Rectangle.FromLTRB((int)Math.Round(c*dx),(int)Math.Round(r*dy),
-                (int)Math.Round((c+1)*dx)-12,(int)Math.Round((r+1)*dy)-12));
-        }).ToList();
+    // Older files limited the visible buttons to Columns x Rows. Read them once and never write them again.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Columns {get;set;}
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Rows {get;set;}
+    internal void Migrate(){
+        if(Columns is int c&&Rows is int r)
+            for(int n=c*r;n<Capacity;n++){
+                if(Tiles[n]==Starter(n))Tiles[n]=new Tile();
+                else if(!Tiles[n].Empty)Tiles[n].Stored=true;
+            }
+        Columns=Rows=null;
     }
 }
 
@@ -49,20 +62,44 @@ class Deck {
     [System.Text.Json.Serialization.JsonIgnore]
     public Part[] Layout {get;set;}=[..PanelLayout.Defaults];
     public static readonly string[] Names={"기본","게임","작업"};
-    public Profile[] Profiles {get;set;}={new(),new(),new(){Columns=5}};
+    public Profile[] Profiles {get;set;}={new(),new(),new(20)};
     static readonly JsonSerializerOptions json=new(){WriteIndented=true,IgnoreReadOnlyProperties=true};
     public string Encode()=>JsonSerializer.Serialize(this,json);
     public static Deck Decode(string data){
         var d=JsonSerializer.Deserialize<Deck>(data,json)??throw new InvalidDataException();
-        if(d.Profiles.Length!=3 || d.Profiles.Any(p=>p.Columns is <2 or >6 || p.Rows is <2 or >4 || p.Tiles.Length!=24 || p.Cells is not {Length:24} || p.Cells.Any(n=>n is <-1 or >=54)||
-            p.Tiles.Any(t=>t==null || !t.Valid)))
+        if(d.Profiles is not {Length:3}||d.Profiles.Any(p=>p?.Check()!=true))
             throw new InvalidDataException("잘못된 버튼 설정입니다.");
+        foreach(var p in d.Profiles){
+            if(d.style<1)foreach(var t in p.Tiles)Restyle(t);
+            p.Migrate();
+            if(p.Own==null||p.Own.Any(e=>!PanelLayout.Optional(e.Key)||e.Value==null))throw new InvalidDataException("화면 배치를 확인하세요.");
+        }
         // Keep the retired navigation slot reserved so existing widget IDs stay stable.
         if(d.Layout is {Length:>=PanelLayout.Extra})d.Layout[PanelLayout.Reserved]=PanelLayout.Defaults[PanelLayout.Reserved];
         if(d.Layout is {Length:8 or 9}&&d.Layout.All(p=>p!=null))d.Layout=PanelLayout.Align(d.Layout);
         if(d.Layout is {Length:>=PanelLayout.Extra and <PanelLayout.Buttons})d.Layout=[..d.Layout,..PanelLayout.Defaults[d.Layout.Length..]];
         if(d.Layout==null||PanelLayout.Error(d.Layout)!=null)throw new InvalidDataException("화면 배치를 확인하세요.");
+        if(d.Profiles.Any(p=>p.Own.Count>0&&PanelLayout.Error(PanelLayout.Compose(d.Layout,p))!=null))throw new InvalidDataException("화면 배치를 확인하세요.");
+        if(d.style<1){
+            d.Layout=d.Layout.Select(Restyle).ToArray();
+            foreach(var p in d.Profiles)foreach(var (n,part) in p.Own.ToArray())p.Own[n]=Restyle(part,n);
+        }
         return d;
+    }
+    // Style 1 moved the defaults to the Mercury palette. Colors and corners the user picked stay as they are.
+    int style;
+    public int Style {get=>1;set=>style=value;}
+    static void Restyle(Tile t){
+        if(t.Fill=="#403954")t.Fill="#35364A";
+        if(t.Ink=="#F4F1FF")t.Ink="#EDEDF3";
+    }
+    static Part Restyle(Part p,int id){
+        if(p.Interaction is Tile tile){tile=tile with{};Restyle(tile);p=p with{Interaction=tile};}
+        var now=PanelLayout.Defaults[id];
+        string fill=id switch{0=>"#34264E",1 or 2=>"#2C283F",12=>"#302438",13=>"#1D3035",_=>"#222231"};
+        string accent=id switch{1=>"#685997",4=>"#72D6C1",5=>"#8EAEFF",12=>"#FF9DAD",13=>"#83E3C8",_=>"#BDA3FC"};
+        int radius=id switch{0 or 1 or 2=>18,7=>28,_=>16};
+        return p with{Fill=p.Fill==fill?now.Fill:p.Fill,Accent=p.Accent==accent?now.Accent:p.Accent,Radius=p.Radius==radius?now.Radius:p.Radius};
     }
     public static string Folder=Path.Combine(AppContext.BaseDirectory,"Data");
     public static string FileName=>Path.Combine(Folder,"buttons.json");

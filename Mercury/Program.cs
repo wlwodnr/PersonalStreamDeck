@@ -35,6 +35,10 @@ static class Program {
     static void Verify(string dir){
         Deck.Folder=dir;
         static void Check(bool ok){if(!ok)throw new Exception("check failed");}
+        static IEnumerable<Control> All(Control root)=>root.Controls.Cast<Control>().SelectMany(c=>All(c).Prepend(c));
+        static void Raise(Control control,string name,EventArgs e)=>
+            control.GetType().GetMethod(name,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(control,[e]);
+        static void Click(Control root,string text)=>Raise(All(root).OfType<Pill>().Where(b=>b.Text.Contains(text)).MaxBy(b=>b.Text==text)!,"OnClick",EventArgs.Empty);
         var apps=AppCatalog.Read();
         var unity=apps.Where(a=>a.Name=="Unity").ToArray();
         File.WriteAllText(Path.Combine(dir,"apps-count.txt"),$"{apps.Count} total, {apps.Count(a=>a.Removal)} uninstallers, {apps.Sum(a=>a.Aliases.Count)} merged, {unity.Length} Unity");
@@ -73,9 +77,9 @@ static class Program {
             Check(details.DisplayedPath=="" && picker.Picked==null && !apply.Enabled);
             if(unity.Length>0){
                 picker.Populate(apps,AppCatalog.Prefix+unity[0].Id);
-                picker.Controls.OfType<TextBox>().Single().Text="Unity";
+                All(picker).OfType<TextBox>().Single().Text="Unity";
                 Check(details.DisplayedPath==unity[0].Path);
-                picker.Controls.OfType<TextBox>().Single().Clear();
+                All(picker).OfType<TextBox>().Single().Clear();
                 picker.ClientSize=new(1000,735);
                 Check(items.GetItemRectangle(items.SelectedIndex).Bottom<=items.Height);
                 picker.ClientSize=new(1200,800);
@@ -88,6 +92,7 @@ static class Program {
                     .Invoke(apply,[EventArgs.Empty]);
                 Check(picker.DialogResult==DialogResult.OK);
                 using var testEditor=new Editor(new Deck());
+                testEditor.SelectPart(PanelLayout.Buttons);
                 testEditor.ApplyProgram(picker.Picked!,picker.SelectedIcon);
                 Check(testEditor.display.Data.Profiles[0].Tiles[0].Name=="Unity");
                 testEditor.display.Dispose();
@@ -97,15 +102,16 @@ static class Program {
         p.Tiles[0].Action=1;p.Tiles[0].AppName=apps[0].Name;p.Tiles[0].Target=AppCatalog.Prefix+apps[0].Id;
         Check(Actions.Validate(p.Tiles[0])==null);
         Check(Actions.Validate(new Tile{Action=1,Target=Environment.ProcessPath!})==null);
-        for(int c=2;c<=6;c++)for(int r=2;r<=4;r++){
-            p.Columns=c;p.Rows=r;
-            var slots=p.Slots();
-            Check(slots.Count==c*r);
-            foreach(var s in slots){
-                Check(new Rectangle(0,0,660,368).Contains(s.Rect));
-                Check(!slots.Any(other=>other!=s&&s.Rect.IntersectsWith(other.Rect)));
-            }
-        }
+        Check(deck.Profiles[2].Tiles.Count(t=>!t.Empty)==20&&p.Tiles.Count(t=>!t.Empty)==16);
+        // Files from the Columns x Rows version keep customized off-screen buttons and drop untouched ones.
+        var oldFile=System.Text.Json.Nodes.JsonNode.Parse(new Deck{Profiles=[new(24),new(24),new(24)]}.Encode())!;
+        foreach(var old in oldFile["Profiles"]!.AsArray()){old!["Columns"]=4;old["Rows"]=3;}
+        oldFile["Profiles"]![0]!["Tiles"]![20]!["Name"]="보관";
+        var migrated=Deck.Decode(oldFile.ToJsonString());
+        Check(migrated.Profiles.All(x=>x.Columns==null&&x.Tiles.Take(12).All(t=>!t.Empty&&!t.Stored)));
+        Check(migrated.Profiles[0].Tiles[20] is {Name:"보관",Stored:true}&&migrated.Profiles[0].Tiles[13].Empty);
+        Check(PanelLayout.Compose(migrated.Layout,migrated.Profiles[0]).Skip(PanelLayout.Buttons).Count(b=>!b.Hidden)==12);
+        Check(Deck.Decode(migrated.Encode()).Encode()==migrated.Encode());
         deck.Save();deck.Save();
         Check(Deck.Decode(File.ReadAllText(Deck.FileName)).Encode()==deck.Encode());
         using var editor=new Editor(new Deck());
@@ -136,7 +142,7 @@ static class Program {
         var launch=WebButtons.Launch(Deck.Decode(website.Encode()).Profiles[0].Tiles[0]);
         Check(launch.FileName==link.Browser&&launch.ArgumentList.Single()==link.Target);
         using(var web=new Editor(website)){
-            Snap(web,"web");web.display.Dispose();
+            web.SelectPart(PanelLayout.Buttons);Snap(web,"web");web.display.Dispose();
         }
         // 16 x 12 red AVIF fixture, encoded with libaom.
         var avif=Path.Combine(dir,"sample.AVIF");
@@ -178,27 +184,82 @@ static class Program {
         var shortcuts=new Deck();
         shortcuts.Profiles[0].Tiles[0].Action=3;
         using(var test=new Editor(shortcuts)){
-            var button=test.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<Pill>())
-                .Single(b=>b.Text.Contains("Win + V"));
-            typeof(Pill).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
-                .Invoke(button,[EventArgs.Empty]);
+            test.SelectPart(PanelLayout.Buttons);Click(test,"Win + V");
+            Snap(test,"shortcut");
             Check(Actions.ShortcutText(Deck.Decode(shortcuts.Encode()).Profiles[0].Tiles[0])=="Win + V");
             test.display.Dispose();
         }
-        var board=editor.board;
-        void Mouse(string operation,int x,int y){
-            var m=typeof(Board).GetMethod("OnMouse"+operation,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
-            m.Invoke(board,[new MouseEventArgs(MouseButtons.Left,1,x,y,0)]);
-        }
-        Mouse("Down",70,40);Mouse("Move",246,40);Mouse("Up",246,40);
-        Check(view.Data.Profiles[0].Tiles[1].Name=="브라우저");
-        var controls=editor.Controls.OfType<Panel>().SelectMany(panel=>panel.Controls.OfType<TextBox>()).ToArray();
-        controls[0].Text="테스트";
-        Check(view.Data.Profiles[0].Tiles[1].Name=="테스트");
-        editor.Controls.OfType<Pill>().Single(b=>b.Text=="실행 취소").GetType().GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!
-            .Invoke(editor.Controls.OfType<Pill>().Single(b=>b.Text=="실행 취소"),[EventArgs.Empty]);
-        Check(view.Data.Profiles[0].Tiles[1].Name=="브라우저");
-        board.Swap!(0,1);
+        var area=All(editor).Single(c=>c.AccessibleName=="화면 미리보기");
+        var list=All(editor).Single(c=>c.AccessibleName=="위젯 목록");
+        var caption=All(editor).OfType<TextBox>().First(t=>t.Parent is Panel);
+        void Pointer(Control control,string operation,Point point)=>
+            Raise(control,"OnMouse"+operation,new MouseEventArgs(MouseButtons.Left,1,point.X,point.Y,0));
+        Point Center(int x,int y)=>new((17+110*x+55)*3/4,(12+96*y+48)*3/4);
+        void Drag(Point from,Point to){Pointer(area,"Down",from);Pointer(area,"Move",to);Pointer(area,"Up",to);}
+        void Restore(string json){view.Data=Deck.Decode(json);editor.Sync();}
+        const int First=PanelLayout.Buttons;
+        Drag(Center(3,1),Center(4,1));
+        Check(editor.Parts[First].Area==PanelLayout.Cells(4,1,1,1)&&editor.Parts[First+1].Area==PanelLayout.Cells(3,1,1,1));
+        Check(view.Compose().SequenceEqual(editor.Parts)&&view.Draft==null);
+        Click(editor,"실행 취소");
+        Check(editor.Parts[First].Area==PanelLayout.Cells(3,1,1,1));
+        editor.SelectPart(First);
+        caption.Text="테";caption.Text="테스트";
+        Check(view.Data.Profiles[0].Tiles[0].Name=="테스트");
+        Click(editor,"실행 취소");
+        Check(view.Data.Profiles[0].Tiles[0].Name=="브라우저"&&caption.Text=="브라우저");
+        Click(editor,"다시 실행");Check(view.Data.Profiles[0].Tiles[0].Name=="테스트");
+        Click(editor,"실행 취소");
+        // Delete, add, copy and paste buttons of one profile without touching the others.
+        string plainDeck=view.Data.Encode();
+        Click(editor,"버튼 삭제");
+        Check(view.Data.Profiles[0].Tiles[0].Empty&&editor.Parts[First].Hidden&&!view.Data.Profiles[1].Tiles[0].Empty);
+        editor.AddProfileButton();
+        Check(view.Data.Profiles[0].Tiles[0] is {Name:"새 버튼",Action:1}&&editor.Parts[First].Area==PanelLayout.Cells(3,1,1,1));
+        editor.SelectPart(First+1);Click(editor,"버튼 복사");
+        editor.SelectPart(First);Click(editor,"붙여넣기");
+        Check(view.Data.Profiles[0].Tiles[0]==view.Data.Profiles[0].Tiles[1]);
+        Restore(plainDeck);
+        // The bundled typefaces load, and characters they lack fall back to a Windows font.
+        Check(Fonts.Ready&&Fonts.For("13:48 CPU")=="latin"&&Fonts.For("계산기 1 × 1")=="korean"&&Fonts.For("漢")=="Malgun Gothic");
+        Check(string.Concat("＋−›‹·•…—×°℃".Where(c=>Fonts.For(c.ToString())=="Malgun Gothic")) is var missing&&(missing==""?true:throw new Exception("missing "+missing)));
+        // Files from before the Mercury palette get the new defaults. Colors the user picked stay.
+        var unstyled=System.Text.Json.Nodes.JsonNode.Parse(plainDeck)!;
+        unstyled.AsObject().Remove("Style");
+        var oldPart=unstyled["Layout"]![4]!;oldPart["Fill"]="#222231";oldPart["Accent"]="#72D6C1";oldPart["Radius"]=16;
+        unstyled["Layout"]![5]!["Accent"]="#123456";
+        unstyled["Profiles"]![0]!["Tiles"]![0]!["Fill"]="#403954";unstyled["Profiles"]![0]!["Tiles"]![1]!["Fill"]="#112233";
+        var restyled=Deck.Decode(unstyled.ToJsonString());
+        Check(restyled.Layout[4] is {Fill:"#1E1E2A",Accent:"#9CB4E8",Radius:12}&&restyled.Layout[5].Accent=="#123456");
+        Check(restyled.Profiles[0].Tiles[0].Fill=="#35364A"&&restyled.Profiles[0].Tiles[1].Fill=="#112233");
+        Check(Deck.Decode(restyled.Encode()).Encode()==restyled.Encode());
+        // Pinned buttons stay in every profile. Unpinned items belong to one profile.
+        editor.SelectPart(First);editor.TogglePin(First);
+        int pinnedSlot=Array.FindIndex(view.Data.Layout,x=>x.Interaction?.Name=="브라우저");
+        Check(pinnedSlot>=PanelLayout.Extra&&view.Data.Profiles[0].Tiles[0].Empty&&view.Pinned(pinnedSlot));
+        Part At(int profile,int n)=>PanelLayout.Compose(view.Data.Layout,view.Data.Profiles[profile])[n];
+        Check(At(1,pinnedSlot)==At(0,pinnedSlot)&&!At(1,pinnedSlot).Hidden);
+        editor.TogglePin(pinnedSlot);
+        Check(!view.Pinned(pinnedSlot)&&!At(0,pinnedSlot).Hidden&&At(1,pinnedSlot).Hidden&&At(2,pinnedSlot).Hidden);
+        Check(Deck.Decode(view.Data.Encode()).Encode()==view.Data.Encode());
+        editor.TogglePin(PanelLayout.Clock);
+        Check(!At(0,0).Hidden&&At(1,0).Hidden);
+        Click(editor,"작업");editor.ToggleWidget(PanelLayout.Clock);
+        editor.UpdatePart(editor.Parts[0] with{Design=2});
+        Check(At(2,0) is {Hidden:false,Design:2}&&At(0,0).Design==0&&At(1,0).Hidden);
+        // The media widget is pinned, so it cannot move over another profile's own clock.
+        var mediaArea=editor.Parts[1].Area;
+        editor.ToggleWidget(PanelLayout.Clock);
+        editor.SelectPart(1);editor.UpdatePart(editor.Parts[1] with{Area=PanelLayout.Cells(0,0,3,2)});
+        Check(editor.Parts[1].Area==mediaArea);
+        Click(editor,"기본");Check(editor.Parts[0] is {Hidden:false,Design:0});
+        editor.TogglePin(PanelLayout.Clock);
+        Check(view.Data.Profiles.All(x=>!x.Own.ContainsKey(0))&&!At(1,0).Hidden&&At(1,0)==At(0,0));
+        editor.ToggleWidget(pinnedSlot);
+        Check(view.Data.Profiles.All(x=>x.Own.Count==0)&&view.Data.Layout[pinnedSlot].Hidden);
+        for(int undoSteps=0;undoSteps<10;undoSteps++)if(view.Data.Encode()!=plainDeck)Click(editor,"실행 취소");
+        Check(view.Data.Encode()==plainDeck);
+        Restore(plainDeck);
         view.Data.Save();
         Check(Deck.Decode(File.ReadAllText(Deck.FileName)).Profiles[0].Tiles[0].Name=="브라우저");
         var form=view.Window;form.Bounds=new(1920,0,1024,600);
@@ -210,140 +271,133 @@ static class Program {
         var volume=view.widgets.ReadVolume();
         File.WriteAllText(Path.Combine(dir,"metrics.txt"),$"{sample} volume={volume}");
         Snap(form,"panel");
-        using(var samples=new Editor.LayoutEditor(editor)){
-            samples.Preset(0);
-            Check(view.LayoutError(samples.Parts)==null);
-            samples.UpdatePart(samples.Parts[8] with{Asset=animation});
-            Check(Deck.Decode(new Deck{Layout=samples.Parts[..PanelLayout.Buttons]}.Encode()).Layout[8].Asset==animation);
+        {
+            string keep=view.Data.Encode();
+            editor.Preset(0);
+            Check(view.LayoutError(editor.Parts)==null);
+            editor.UpdatePart(editor.Parts[8] with{Asset=animation});
+            Check(Deck.Decode(view.Data.Encode()).Layout[8].Asset==animation);
             for(int w=1;w<=3;w++)for(int h=1;h<=3;h++){
-                samples.UpdatePart(samples.Parts[8] with{Area=PanelLayout.Cells(0,0,w,h)});
-                Check(view.LayoutError(samples.Parts)==null);
+                editor.UpdatePart(editor.Parts[8] with{Area=PanelLayout.Cells(0,0,w,h)});
+                Check(editor.Parts[8].Area==PanelLayout.Cells(0,0,w,h));
             }
-            samples.UpdatePart(samples.Parts[8] with{Asset=""});
-            samples.Preset(0);Snap(samples,"frames");
-            samples.Preset(1);Check(view.LayoutError(samples.Parts)==null);Snap(form,"calendar");
+            editor.UpdatePart(editor.Parts[8] with{Asset=""});
+            editor.Preset(0);Snap(editor,"frames");
+            editor.Preset(1);Check(!editor.Parts[12].Hidden);Snap(form,"calendar");
             for(int i=0;i<60;i++)view.widgets.Record(sample with{Cpu=25+(int)(20*Math.Sin(i/4d)),Ram=60+(int)(10*Math.Cos(i/6d))});
-            samples.Preset(2);Check(view.LayoutError(samples.Parts)==null);Snap(form,"styles");
-            view.Draft=null;
+            editor.Preset(2);Check(editor.Parts[0].Design==1);Snap(form,"styles");
+            Restore(keep);
         }
         if(unity.Length>0){
-            board.Pick!(0);
-            var tile=view.Data.Profiles[0].Tiles[0];
-            tile.Style=2;tile.Radius=17;
-            var original=tile with{};
+            view.Data.Profiles[0].Tiles[0].Style=2;view.Data.Profiles[0].Tiles[0].Radius=17;
+            editor.Sync();editor.SelectPart(First);
+            var original=view.Data.Profiles[0].Tiles[0] with{};
             editor.ApplyProgram(unity[0]);
+            var tile=view.Data.Profiles[0].Tiles[0];
             Check(tile.Name==unity[0].Name && tile.Image!="" && tile.Style==0 && tile.Icon==0 &&
                 tile.Target==AppCatalog.Prefix+unity[0].Id && tile.Radius==17 && tile.Fill==original.Fill);
             view.Data.Save();
             Check(Deck.Decode(File.ReadAllText(Deck.FileName)).Profiles[0].Tiles[0]==tile);
-            Snap(form,"app-button");
-            var back=editor.Controls.OfType<Pill>().Single(b=>b.Text=="실행 취소");
-            typeof(Pill).GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(back,[EventArgs.Empty]);
+            Snap(form,"app-button");Snap(editor,"button");
+            Click(editor,"실행 취소");
             Check(view.Data.Profiles[0].Tiles[0]==original);
             editor.ApplyProgram(new InstalledApp("Unity","",unity[0].Path));
             Check(view.Data.Profiles[0].Tiles[0].Image!="" && view.Data.Profiles[0].Tiles[0].Target==unity[0].Path);
         }
         void Contact(int msg,int x,int y)=>form.HandleContact(msg,7,8192,form.PointToScreen(new Point(x,y)));
         Check(Deck.Decode("{}").Layout.SequenceEqual(PanelLayout.Defaults));
-        using(var drag=new Editor.LayoutEditor(editor)){
-            Snap(drag,"before-drop");
-            var list=drag.Controls.Cast<Control>().Single(c=>c.AccessibleName=="위젯 목록");
-            var area=drag.Controls.Cast<Control>().Single(c=>c.Width==768&&c.Height==450);
-            void Pointer(Control control,string operation,Point point){
-                var method=control.GetType().GetMethod("OnMouse"+operation,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
-                method.Invoke(control,[new MouseEventArgs(MouseButtons.Left,1,point.X,point.Y,0)]);
-            }
-            Point Center(int x,int y)=>new((17+110*x+55)*3/4,(12+96*y+48)*3/4);
+        {
+            string keep=view.Data.Encode();
             void Drop(int widget,int x,int y){
-                int row=Array.IndexOf(PanelLayout.Gallery,widget);
+                int row=widget==First?PanelLayout.Gallery.Length:Array.IndexOf(PanelLayout.Gallery,widget);
                 Pointer(list,"Down",new Point(62,80+40*row));
                 Point dest=list.PointToClient(area.PointToScreen(Center(x,y)));
                 Pointer(list,"Move",dest);Pointer(list,"Up",dest);
             }
             Drop(8,7,3);
-            Check(drag.Parts[8].Area==PanelLayout.Cells(7,3,1,1)&&!drag.Parts[8].Hidden);
-            Pointer(area,"Down",Center(7,3));Pointer(area,"Move",Center(8,3));Pointer(area,"Up",Center(8,3));
-            Check(drag.Parts[8].Area==PanelLayout.Cells(8,3,1,1));
-            Drop(8,0,0);Check(drag.Parts[8].Area==PanelLayout.Cells(8,3,1,1));
-            var coords=drag.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<NumericUpDown>())
-                .OrderBy(c=>c.Top).ThenBy(c=>c.Left).ToArray();
+            Check(editor.Parts[8].Area==PanelLayout.Cells(7,3,1,1)&&!editor.Parts[8].Hidden);
+            Drag(Center(7,3),Center(8,3));
+            Check(editor.Parts[8].Area==PanelLayout.Cells(8,3,1,1));
+            Drop(8,0,0);Check(editor.Parts[8].Area==PanelLayout.Cells(8,3,1,1));
+            var coords=All(editor).OfType<Stepper>().Take(2).ToArray();
             Check(coords[0].Maximum==9&&coords[0].Value==9&&coords[1].Maximum==6);
-            Snap(drag,"right-edge");
+            Snap(editor,"right-edge");
             // An occupied last row rejects the drop, but the numeric control must still allow row 6.
             Drop(8,8,5);
             Check(coords[0].Value==9&&coords[1].Value==4);
-            drag.SelectPart(PanelLayout.Profiles);
+            editor.SelectPart(PanelLayout.Profiles);
             Check(coords[0].Value==4&&coords[1].Value==6);
-            drag.SelectPart(8);
-            coords[1].Value=6;
-            Check(coords[1].Value==6&&drag.Parts[8].Area==PanelLayout.Cells(8,5,1,1));
-            coords[1].Value=4;
-            Check(view.LayoutError(drag.Parts)==null);
+            editor.SelectPart(8);
+            // Column 9, row 6 belongs to the profile bar, so the value is refused and restored.
+            Check(coords[1].Maximum==6);coords[1].Value=6;
+            Check(coords[1].Value==4&&editor.Parts[8].Area==PanelLayout.Cells(8,3,1,1));
+            Check(view.LayoutError(editor.Parts)==null);
             Drop(8,7,3);
             Drop(8,3,4);Drop(8,4,4);
             Drop(PanelLayout.Calendar,5,3);
-            Check(view.LayoutError(drag.Parts)==null&&PanelLayout.FreeCount(drag.Parts)==19);
-            Snap(drag,"filled");
+            Check(view.LayoutError(editor.Parts)==null&&PanelLayout.FreeCount(editor.Parts)==19);
+            Snap(editor,"filled");
             var saved=Deck.Decode(view.Data.Encode());
-            PanelLayout.Store(saved,0,drag.Parts);
+            PanelLayout.Store(saved,0,editor.Parts);
             saved=Deck.Decode(saved.Encode());
             foreach(var profile in saved.Profiles){
                 var composed=PanelLayout.Compose(saved.Layout,profile);
                 Check(PanelLayout.Error(composed)==null);
-                Check(composed.Skip(PanelLayout.Buttons).Count(b=>!b.Hidden)==Math.Min(19,profile.Columns*profile.Rows));
+                Check(composed.Skip(PanelLayout.Buttons).Count(b=>!b.Hidden)==Math.Min(19,profile.Tiles.Count(t=>!t.Empty)));
             }
             Drop(8,3,1);
-            Check(!drag.Parts[14].Hidden);
-            drag.UpdatePart(drag.Parts[14] with{Asset=animation,Caption="GIF"});
+            Check(!editor.Parts[14].Hidden);
+            editor.UpdatePart(editor.Parts[14] with{Asset=animation,Caption="GIF"});
             Drop(PanelLayout.Extra,4,1);
-            Check(drag.Parts[15].Interaction!=null);
-            drag.UpdatePart(drag.Parts[15] with{Interaction=link with{Name="웹사이트"}});
-            PanelLayout.Store(saved,0,drag.Parts);
+            Check(editor.Parts[15].Interaction!=null);
+            editor.UpdatePart(editor.Parts[15] with{Interaction=link with{Name="웹사이트"}});
+            PanelLayout.Store(saved,0,editor.Parts);
             saved=Deck.Decode(saved.Encode());
             Check(saved.Layout[14].Asset==animation&&saved.Layout[8].Asset==""&&saved.Layout[15].Interaction?.Target==link.Target);
-            Snap(drag,"interaction");
-            using(var single=new Editor(saved,true))Snap(single,"single");
+            Snap(editor,"interaction");
+            Check(view.Data.Encode()==saved.Encode());
             Pointer(area,"Down",Center(3,1));Pointer(area,"Up",Center(3,1));
-            var caption=drag.Controls.OfType<Panel>().SelectMany(p=>p.Controls.OfType<TextBox>()).Single();
             Check(caption.Text=="GIF");
             caption.Text="두 번째 사진";
-            Check(drag.Parts[14].Caption==caption.Text&&drag.Parts[8].Caption=="");
-            drag.ToggleWidget(14);
+            Check(editor.Parts[14].Caption==caption.Text&&editor.Parts[8].Caption=="");
+            editor.ToggleWidget(14);Check(editor.Parts[14].Hidden);
             Drop(8,3,1);
-            Check(!drag.Parts[14].Hidden&&drag.Parts[14].Asset==""&&drag.Parts[15].Interaction?.Target==link.Target);
-            view.Draft=null;
+            Check(!editor.Parts[14].Hidden&&editor.Parts[14].Asset==""&&editor.Parts[15].Interaction?.Target==link.Target);
+            // A new profile button dropped on an occupied cell pushes the old one to a free cell.
+            editor.Preset(2);
+            int shown=editor.Parts.Skip(First).Count(x=>!x.Hidden);
+            Drop(First,3,1);
+            Check(editor.Parts[First+16].Area==PanelLayout.Cells(3,1,1,1)&&!editor.Parts[First].Hidden&&editor.Parts.Skip(First).Count(x=>!x.Hidden)==shown+1);
+            Drop(First,0,0);Check(editor.Parts.Skip(First).Count(x=>!x.Hidden)==shown+1);
+            Restore(keep);
         }
-        using(var layout=new Editor.LayoutEditor(editor)){
-            layout.SelectPart(4);
-            layout.UpdatePart(layout.Parts[4] with{Accent="#6EDAC4",Plain=false});
-            Snap(layout,"layout");
-            layout.ToggleWidget(0);
-            Check(layout.Parts[0].Hidden);Snap(layout,"library");
-            layout.ToggleWidget(0);Check(layout.Parts[0]==PanelLayout.Defaults[0]);
-            var surface=layout.Controls.Cast<Control>().Single(c=>c.Width==768&&c.Height==450);
-            void DragPart(int x,int y,int endX,int endY){
-                foreach(var op in new[]{"Down","Move","Up"}){
-                    var method=surface.GetType().GetMethod("OnMouse"+op,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!;
-                    method.Invoke(surface,[new MouseEventArgs(MouseButtons.Left,1,op=="Down"?x:endX,op=="Down"?y:endY,0)]);
-                }
-            }
+        {
+            string keep=view.Data.Encode();
+            editor.SelectPart(4);
+            editor.UpdatePart(editor.Parts[4] with{Accent="#6EDAC4",Plain=false});
+            Snap(editor,"layout");
+            editor.ToggleWidget(0);
+            Check(editor.Parts[0].Hidden);Snap(editor,"library");
+            editor.ToggleWidget(0);Check(editor.Parts[0]==PanelLayout.Defaults[0]);
+            void DragPart(int x,int y,int endX,int endY)=>Drag(new(x,y),new(endX,endY));
             DragPart(508,57,343,57);
-            Check(layout.Parts[4].Area.X==347&&layout.Parts[3].Area.X==567);
+            Check(editor.Parts[4].Area.X==347&&editor.Parts[3].Area.X==567);
             DragPart(420,76,333,76);
-            Check(layout.Parts[4].Area.Width<220&&PanelLayout.Error(layout.Parts)==null);
+            Check(editor.Parts[4].Area.Width<220&&PanelLayout.Error(editor.Parts)==null);
             DragPart(302,117,381,45);
-            Check(layout.Parts[PanelLayout.Buttons].Area==PanelLayout.Cells(4,0,1,1));
-            Check(PanelLayout.Error(layout.Parts)==null);
-            var copy=Deck.Decode(new Deck{Layout=layout.Parts[..PanelLayout.Buttons]}.Encode());
-            Check(copy.Layout.SequenceEqual(layout.Parts[..PanelLayout.Buttons]));
+            Check(editor.Parts[PanelLayout.Buttons].Area==PanelLayout.Cells(4,0,1,1));
+            Check(PanelLayout.Error(editor.Parts)==null);
+            var copy=Deck.Decode(new Deck{Layout=editor.Parts[..PanelLayout.Buttons]}.Encode());
+            Check(copy.Layout.SequenceEqual(editor.Parts[..PanelLayout.Buttons]));
             Contact(582,400,70);Contact(583,400,70);Check(view.widgets.Details==1);
             view.CancelGesture();
-            layout.SelectPart(2);
-            layout.UpdatePart(layout.Parts[2] with{Area=PanelLayout.Cells(0,3,3,1)});
-            Check(PanelLayout.Error(layout.Parts)!=null);
-            layout.UpdatePart(layout.Parts[2] with{Hidden=true});
-            Check(PanelLayout.Error(layout.Parts)==null&&PanelLayout.Hit(layout.Parts,new(110,455))==-1);
-            view.Draft=null;
+            editor.SelectPart(2);
+            var blocked=editor.Parts[2].Area;
+            editor.UpdatePart(editor.Parts[2] with{Area=PanelLayout.Cells(0,3,3,1)});
+            Check(editor.Parts[2].Area==blocked);
+            editor.UpdatePart(editor.Parts[2] with{Hidden=true});
+            Check(PanelLayout.Error(editor.Parts)==null&&PanelLayout.Hit(editor.Parts,new(110,455))==-1);
+            Restore(keep);
         }
         bool Eligible(int id,string path="background.exe")=>MemoryCleanup.Eligible(id,5,7,path,"active.exe");
         Check(Eligible(1)&&!Eligible(5)&&!Eligible(7)&&!Eligible(Environment.ProcessId));
@@ -361,7 +415,7 @@ static class Program {
             Contact(582,135,87);view.StartHome();Contact(583,135,87);
             Check(view.Home!=null);
         }
-        editor.Controls.OfType<Pill>().Single(b=>b.Text=="저장").GetType().GetMethod("OnClick",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(editor.Controls.OfType<Pill>().Single(b=>b.Text=="저장"),[EventArgs.Empty]);
+        Click(editor,"저장");
         view.Editing=false;Arrange();
         Snap(form,"home");
         TapAt(933,569);Check(view.Home!.Parts[0].Hidden);
