@@ -21,9 +21,10 @@ sealed partial class Widgets:IDisposable {
     public bool Sliding;
     // Taps on the balance widget move on from the reading chosen in the editor.
     internal int Metric;
+    internal Func<int,bool> Used=_=>true;
     Metrics current;
     public Widgets(TouchPanel window){
-        this.window=window;
+        this.window=window;ApplyApp=volumes.Set;
         using var stream=typeof(Widgets).Assembly.GetManifestResourceStream("preview")!;
         using var image=Image.FromStream(stream);
         background=new Bitmap(320,262);
@@ -44,6 +45,7 @@ sealed partial class Widgets:IDisposable {
         try{
             if(!Sliding)ReadVolume();
             if(counter++%2==0)_=UpdateMedia();
+            else if(Used(PanelLayout.Mixer))_=UpdateApps();
             var sample=await Task.Run(telemetry.Read);
             if(closed)return;
             Record(sample);
@@ -103,6 +105,7 @@ sealed partial class Widgets:IDisposable {
         }else if(id<PanelLayout.Cpu||!part.Plain||Details==id-PanelLayout.Cpu)
             Art.Box(g,box,part.Radius,part.Background,id>=PanelLayout.Cpu&&Details==id-PanelLayout.Cpu?part.Highlight:null);
         if(id==PanelLayout.Balance){Balance(g,part,w,h);return;}
+        if(id==PanelLayout.Mixer){Mixer(g,part,w,h);return;}
         if(id==PanelLayout.Dial){Dial(g,part,w,h,DateTime.Now);return;}
         if(id==PanelLayout.Calendar){Calendar(g,part,w,h,DateTime.Now);return;}
         if(id>=PanelLayout.Cpu){
@@ -190,17 +193,22 @@ sealed partial class Widgets:IDisposable {
             Color accent=audio.Muted?ink:part.Highlight;
             int x=w*67/320,bar=w*168/320;
             Art.Text(g,audio.Muted?"\uE74F":"\uE767",new(0,0,w/5,h),22,accent,"Segoe MDL2 Assets");
-            if(part.Design!=1)Art.Box(g,new(x,h/2-4,bar,8),4,Art.Track);
-            int length=(int)Math.Round(bar*volume/100d);
-            if(part.Design==1){
-                for(int k=0;k<20;k++)Art.Box(g,new(x+k*bar/20,h/2-11,bar/20-1,22),2,k*5<volume?accent:Art.Track);
-            }else if(part.Design==2&&length>0){
-                using var gradient=new LinearGradientBrush(new Rectangle(x,h/2-5,bar,10),Art.Blue,accent,0f);
-                using var shape=Art.Shape(new(x,h/2-4,length,8),4);g.FillPath(gradient,shape);
-            }else if(length>0)Art.Box(g,new(x,h/2-4,length,8),4,accent);
-            if(audio.Percent!=null&&part.Design!=1)Art.Box(g,new(x+length-9,h/2-9,18,18),9,ink);
+            Slider(g,part.Design,x,h/2,bar,volume,accent,audio.Percent==null?null:ink);
             Art.Text(g,audio.Percent==null?"—":$"{volume}%",new(w*3/4,0,w/4,h),part.Font(w<250?14:17),ink);
         }
+    }
+    static void Slider(Graphics g,int design,int x,int y,int bar,int percent,Color accent,Color? knob){
+        if(design==1){
+            for(int k=0;k<20;k++)Art.Box(g,new(x+k*bar/20,y-11,bar/20-1,22),2,k*5<percent?accent:Art.Track);
+            return;
+        }
+        Art.Box(g,new(x,y-4,bar,8),4,Art.Track);
+        int length=(int)Math.Round(bar*percent/100d);
+        if(design==2&&length>0){
+            using var gradient=new LinearGradientBrush(new Rectangle(x,y-5,bar,10),Art.Blue,accent,0f);
+            using var shape=Art.Shape(new(x,y-4,length,8),4);g.FillPath(gradient,shape);
+        }else if(length>0)Art.Box(g,new(x,y-4,length,8),4,accent);
+        if(knob is Color color)Art.Box(g,new(x+length-9,y-9,18,18),9,color);
     }
     void Balance(Graphics g,Part part,int w,int h){
         bool low=h<120,wide=w>=300;
@@ -270,7 +278,7 @@ sealed partial class Widgets:IDisposable {
     }
     public void Dispose(){
         animation.Dispose();foreach(var photo in photos.Values)photo.Image?.Dispose();
-        closed=true;tick.Dispose();player.Dispose();audio.Dispose();background.Dispose();face?.Face.Dispose();face=null;dusk?.Scene.Dispose();dusk=null;
+        closed=true;tick.Dispose();player.Dispose();audio.Dispose();background.Dispose();face?.Face.Dispose();face=null;dusk?.Scene.Dispose();dusk=null;volumes.Dispose();
         if(!busy)telemetry.Dispose();
     }
 }

@@ -4,12 +4,12 @@ using Session=Windows.Media.Control.GlobalSystemMediaTransportControlsSession;
 
 sealed class MasterVolume:IDisposable {
     [ComImport,Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IDevices {
+    internal interface IDevices {
         void EnumAudioEndpoints(int flow,uint mask,out IntPtr items);
         void GetDefaultAudioEndpoint(int flow,int role,out IDevice device);
     }
     [ComImport,Guid("D666063F-1587-4E43-81F1-B948E807363F"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IDevice {
+    internal interface IDevice {
         void Activate(ref Guid iid,uint context,IntPtr options,[MarshalAs(UnmanagedType.IUnknown)]out object value);
     }
     [ComImport,Guid("5CDF2C82-841E-4546-9722-0CF74078229A"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -28,6 +28,7 @@ sealed class MasterVolume:IDisposable {
         void SetMute([MarshalAs(UnmanagedType.Bool)]bool value,IntPtr context);
         void GetMute([MarshalAs(UnmanagedType.Bool)]out bool value);
     }
+    internal static IDevices Devices()=>(IDevices)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"),true)!)!;
     IDevices? devices;
     IVolume? volume;
     public int? Percent {get;private set;}
@@ -35,7 +36,7 @@ sealed class MasterVolume:IDisposable {
     public bool Refresh(){
         IDevice? endpoint=null;
         try{
-            devices??=(IDevices)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E"),true)!)!;
+            devices??=Devices();
             devices.GetDefaultAudioEndpoint(0,1,out endpoint);
             Guid id=typeof(IVolume).GUID;
             endpoint.Activate(ref id,23,IntPtr.Zero,out var result);

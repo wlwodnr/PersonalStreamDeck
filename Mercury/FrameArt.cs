@@ -122,6 +122,7 @@ sealed partial class Widgets {
         PanelLayout.Volume=>["슬라이더","눈금","그라데이션"],
         PanelLayout.Balance=>["CPU부터","GPU부터","RAM부터"],
         PanelLayout.Dusk=>["해 따라가기","항상 노을","항상 밤"],
+        PanelLayout.Mixer=>["슬라이더","눈금","그라데이션"],
         _ when PanelLayout.Repeatable(id)=>["채우기","맞추기","액자"],
         _=>["링","막대","그래프"]
     };

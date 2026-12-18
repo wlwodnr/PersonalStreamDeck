@@ -150,7 +150,7 @@ class DisplayView:IDisposable {
     bool CanArrange(Point point){
         if(Editing||Draft!=null||widgets.Details>=0)return false;
         int id=PanelLayout.Hit(Compose(),point);
-        return id!=PanelLayout.Volume&&id!=PanelLayout.Ram;
+        return id is not (PanelLayout.Volume or PanelLayout.Ram);
     }
     internal Part[] Compose()=>PanelLayout.Compose(Data.Layout,Data.Profiles[Current]);
     internal string? LayoutError(Part[] parts)=>PanelLayout.Error(parts)??PanelLayout.Conflict(Data,Current,parts);
@@ -161,6 +161,7 @@ class DisplayView:IDisposable {
     // Animated pictures advance only while visible. Other profiles' pictures stay loaded for the next slide.
     bool FrameVisible(int id)=>offset!=0||Home?.PreviewFrames==true||!(Home?.Parts??Draft??Compose())[id].Hidden;
     bool FrameNeeded(int id,string asset)=>Data.Profiles.Any(p=>p.Own.TryGetValue(id,out var own)&&!own.Hidden&&own.Asset==asset);
+    bool Used(int id)=>Home!=null||!Data.Layout[id].Hidden||Data.Profiles.Any(p=>p.Own.TryGetValue(id,out var own)&&!own.Hidden);
     internal void FitButtons(Part[] parts)=>PanelLayout.FitButtons(parts,Data.Profiles[Current]);
     internal string PartName(int i,Part[] parts)=>parts[i].Interaction?.Name is {Length:>0} name?name:
         parts[i].Interaction!=null?"버튼":parts[i].Caption is {Length:>0} title?title:PanelLayout.Label(i);
@@ -190,13 +191,27 @@ class DisplayView:IDisposable {
     public Deck Data=new();
     public Part[]? Draft;
     Part[] Layout=>Draft??Compose();
-    int VolumeX(Point p)=>PanelLayout.Map(Layout,PanelLayout.Volume,p).X;
+    // The app whose slider is being dragged, or null for the master volume.
+    string? slideApp;
+    static Point Local(Part part,Point p)=>new(p.X-part.Area.X-5,p.Y-part.Area.Y-5);
+    int SlideValue(Point p){
+        var parts=Layout;
+        return slideApp!=null?Widgets.AppPercent(parts[PanelLayout.Mixer],Local(parts[PanelLayout.Mixer],p)):
+            Widgets.VolumeAt(PanelLayout.Map(parts,PanelLayout.Volume,p).X);
+    }
+    bool Slides(Point p){
+        slideApp=null;
+        if(widgets.Details>=0)return false;
+        var parts=Layout;int id=PanelLayout.Hit(parts,p);
+        if(id==PanelLayout.Mixer&&widgets.AppAt(parts[id],Local(parts[id],p)) is {Bar:true} row)slideApp=row.App.Name;
+        return slideApp!=null||id==PanelLayout.Volume&&Widgets.VolumeBar.Contains(PanelLayout.Map(parts,id,p));
+    }
     public int Current;
     public Action<int>? Changed;
     public bool Editing=true;
     public TouchPanel Window=>window;
     public DisplayView(){
-        widgets=new(window){FrameVisible=FrameVisible,FrameNeeded=FrameNeeded};
+        widgets=new(window){FrameVisible=FrameVisible,FrameNeeded=FrameNeeded,Used=Used};
         shortcuts=new(window,text=>{if(origin==null&&!Editing)Feedback(text);});
         window.Text="Mercury · 터치 패널";
         window.FormBorderStyle=FormBorderStyle.None;
@@ -207,8 +222,8 @@ class DisplayView:IDisposable {
         window.MouseDown+=(_,e)=>{
             if(e.Button!=MouseButtons.Left)return;
             if(Home!=null){Home.Down(e.Location);return;}
-            if(CanArrange(e.Location))hold.Start();
-            widgets.Sliding=widgets.Details<0&&PanelLayout.Hit(Layout,e.Location)==PanelLayout.Volume&&Widgets.VolumeBar.Contains(PanelLayout.Map(Layout,PanelLayout.Volume,e.Location));
+            widgets.Sliding=Slides(e.Location);
+            if(!widgets.Sliding&&CanArrange(e.Location))hold.Start();
             target=shortcuts.Foreground();
             maxTravel=0;
             touchStart=Environment.TickCount64;
@@ -242,8 +257,8 @@ class DisplayView:IDisposable {
     void Drag(Point point){
         var a=origin!.Value;
         if(widgets.Sliding){
-            int value=Widgets.VolumeAt(VolumeX(point));
-            if(!Editing&&lastVolume!=value&&widgets.Volume(value))lastVolume=value;
+            int value=SlideValue(point);
+            if(!Editing&&lastVolume!=value&&(slideApp!=null?widgets.SetApp(slideApp,value):widgets.Volume(value)))lastVolume=value;
             return;
         }
         int x=a.X-point.X,y=Math.Abs(a.Y-point.Y);
@@ -268,7 +283,7 @@ class DisplayView:IDisposable {
         if(widgets.Sliding){
             widgets.Sliding=false;
             if(Editing)Feedback("사용 모드에서 음량을 조절할 수 있어요");
-            else if(lastVolume!=Widgets.VolumeAt(VolumeX(point)))Feedback("오디오 출력 장치를 확인하세요");
+            else if(lastVolume!=SlideValue(point))Feedback(slideApp!=null?"앱이 종료되어 조절할 수 없어요":"오디오 출력 장치를 확인하세요");
             return;
         }
         if(!moved||SameShortcut(a,point)){offset=0;Tap(a);return;}
@@ -298,6 +313,11 @@ class DisplayView:IDisposable {
             memoryNotice=true;message=result;Animate(4500);
         }
     }
+    void TapMixer(Part part,Point p){
+        if(widgets.AppAt(part,p) is not {Bar:false} row)return;
+        if(Editing)Feedback("사용 모드에서 앱 음량을 조절할 수 있어요");
+        else widgets.SetApp(row.App.Name,null);
+    }
     async void Tap(Point p){
         var parts=Draft??Compose();
         int id=PanelLayout.Hit(parts,p);
@@ -306,6 +326,7 @@ class DisplayView:IDisposable {
         }
         if(id<0)return;
         if(parts[id].Interaction is Tile tile){RunButton(id,tile);return;}
+        if(id==PanelLayout.Mixer){TapMixer(parts[id],Local(parts[id],p));return;}
         if(id==PanelLayout.Balance){widgets.Metric++;window.Invalidate();return;}
         if(id>=PanelLayout.Frame)return;
         p=PanelLayout.Map(parts,id,p);
