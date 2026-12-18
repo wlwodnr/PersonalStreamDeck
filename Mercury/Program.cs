@@ -518,7 +518,143 @@ static class Program {
         view.Editing=true;
         TapAt(950,446);view.shortcuts.Poll(now+2400);Check(received.Count==5);
         view.Dispose();
+        CheckWidgets(dir,sample);
         Check(MemoryCleanup.TestCurrentProcess());
         File.WriteAllText(Path.Combine(dir,"ok.txt"),"passed");
+    }
+    // The balance, dusk clock, app volume and focus timer widgets.
+    static void CheckWidgets(string dir,Metrics sample){
+        const int Balance=PanelLayout.Balance,Dusk=PanelLayout.Dusk,Mixer=PanelLayout.Mixer,Focus=PanelLayout.Focus;
+        static void Check(bool ok,[System.Runtime.CompilerServices.CallerLineNumber]int line=0){if(!ok)throw new Exception("widget check failed at line "+line);}
+        // Files written before these widgets existed keep every item.
+        var old=new Deck();
+        old.Layout[Balance-1]=old.Layout[Balance-1] with{Hidden=false,Caption="마지막 프레임"};
+        var json=System.Text.Json.Nodes.JsonNode.Parse(old.Encode())!;
+        Check(json["Layout"]!.AsArray().Count==Balance);
+        foreach(var part in json["Layout"]!.AsArray()){part!.AsObject().Remove("Work");part.AsObject().Remove("Rest");}
+        var read=Deck.Decode(json.ToJsonString());
+        Check(read.Layout.SequenceEqual(old.Layout)&&read.Layout[Focus] is {Work:25,Rest:5,Hidden:true});
+
+        var deck=new Deck();
+        void Put(int id,Rectangle area)=>deck.Layout[id]=PanelLayout.Defaults[id] with{Area=area,Hidden=false};
+        for(int i=0;i<=PanelLayout.Ram;i++)deck.Layout[i]=deck.Layout[i] with{Hidden=true};
+        Put(Dusk,PanelLayout.Cells(0,0,3,2));Put(Balance,PanelLayout.Cells(3,0,3,2));
+        Put(Mixer,PanelLayout.Cells(6,0,3,2));Put(Focus,PanelLayout.Cells(0,2,2,2));
+        Check(PanelLayout.Error(deck.Layout)==null&&Deck.Decode(deck.Encode()).Encode()==deck.Encode());
+        using var editor=new Editor(deck);
+        var view=editor.display;var widgets=view.widgets;var form=view.Window;
+        form.Bounds=new(1920,0,1024,600);_=form.Handle;
+        void Save(string name){
+            using var bmp=new Bitmap(1024,600);form.DrawToBitmap(bmp,new(0,0,1024,600));bmp.Save(Path.Combine(dir,name+".png"));
+        }
+        void Touch(int msg,int x,int y)=>form.HandleContact(msg,7,8192,form.PointToScreen(new Point(x,y)));
+        void Tap(int x,int y,bool longPress=false){Touch(582,x,y);if(longPress)view.touchStart-=700;Touch(583,x,y);}
+        for(int i=0;i<60;i++)widgets.Record(sample with{Cpu=45.2+20*Math.Sin(i/4d)+9*Math.Sin(i/1.7),Gpu=62,Ram=58.4+6*Math.Cos(i/6d)});
+        // Apps that play come first, system sounds last, and several sessions of one app share a row.
+        var merged=AppVolumes.Merge([new(AppVolumes.SystemSounds,100,false),new("Chrome",20,true,false),new("Discord",54,false),new("Chrome",30,false)]);
+        widgets.ShowApps(merged);
+        Check(widgets.Apps.Select(a=>a.Name).SequenceEqual(new[]{"Chrome","Discord",AppVolumes.SystemSounds})&&widgets.Apps[0] is {Percent:30,Muted:false});
+        Check(AppVolumes.Short("Google Chrome","chrome")=="Chrome"&&AppVolumes.Short("","game")=="game"&&AppVolumes.Short("Steam Client","x")=="Steam Client");
+        var calls=new List<(string,int?,bool)>();
+        widgets.ApplyApp=(name,percent,mute)=>{lock(calls)calls.Add((name,percent,mute));};
+        long now=1000;int chimes=0;
+        widgets.Focus.Now=()=>now;view.Chime=()=>chimes++;
+        (string,int?,bool)[] Sent(int count){
+            var wait=System.Diagnostics.Stopwatch.StartNew();
+            while(wait.ElapsedMilliseconds<2000){Application.DoEvents();lock(calls)if(calls.Count>=count)break;System.Threading.Thread.Sleep(5);}
+            lock(calls){var copy=calls.ToArray();calls.Clear();return copy;}
+        }
+        // Nothing runs in edit mode.
+        Tap(120,300);Touch(582,850,47);Touch(583,850,47);Tap(700,47);
+        Check(!widgets.Focus.Active&&widgets.Apps[0] is {Percent:30,Muted:false}&&calls.Count==0);
+        view.CancelGesture();view.Editing=false;Save("widgets");
+        // Drag the first slider to half. The swipe must not change the profile.
+        int start=677+5+104,row=12+5+30;
+        Touch(582,start+45,row);Touch(581,start+60,row);Touch(583,start+75,row);
+        Check(widgets.Apps[0].Percent==50&&view.Current==0&&!widgets.Sliding);
+        Check(Sent(1)[^1]==("Chrome",50,false));
+        Tap(700,row+61);Check(widgets.Apps[1] is {Muted:true,Percent:54}&&Sent(1).SequenceEqual([("Discord",null,true)]));
+        Save("widgets-muted");
+        Tap(700,row+61);Check(!widgets.Apps[1].Muted);Sent(1);
+        // A long press on the slider must not open the touch editor.
+        Touch(582,start+45,row);view.StartHome();Touch(583,start+45,row);Sent(1);
+        view.CancelGesture();
+        Tap(500,100);Check(widgets.Metric==1);Tap(500,100);Tap(500,100);Check(widgets.Metric%3==0);
+        // Start, pause, continue, rest and finish.
+        var timer=widgets.Focus;
+        Tap(120,300);Check(timer is {Running:true,Seconds:1500});
+        now+=528000;timer.Poll();Check(timer.Seconds==972);Save("widgets-focus");
+        Tap(120,300);now+=600000;timer.Poll();Check(!timer.Running&&timer.Active&&timer.Seconds==972);
+        Tap(120,300);now+=972000;timer.Poll();Check(timer is {Resting:true,Running:true,Seconds:300}&&chimes==1);Save("widgets-rest");
+        now+=300000;timer.Poll();Check(!timer.Active&&chimes==2);
+        Tap(120,300);Tap(120,300,true);Check(!timer.Active);
+        // Choose the length on the panel. It is stored three seconds after the last tap.
+        Tap(120,300,true);Check(timer.Draft==25&&view.Home==null);
+        Tap(180,300);Tap(180,300);Tap(60,300);Check(timer.Draft==30);Save("widgets-length");
+        now+=3000;timer.Poll();
+        Check(timer.Draft==null&&view.Data.Layout[Focus].Work==30&&Deck.Decode(File.ReadAllText(Deck.FileName)).Layout[Focus].Work==30);
+        view.Editing=true;view.CancelGesture();
+        // Sunrise and sunset in Seoul: 07:43 and 17:17 in December, 05:11 and 19:56 in June.
+        bool Near(double hour,int h,int m)=>Math.Abs(hour-h-m/60d)<.2;
+        var winter=Widgets.Daylight(new(2026,12,18));var summer=Widgets.Daylight(new(2026,6,21));
+        Check(Near(winter.Rise,7,43)&&Near(winter.Set,17,17)&&Near(summer.Rise,5,11)&&Near(summer.Set,19,56));
+        using(var sheet=new Bitmap(1000,400))using(var g=Graphics.FromImage(sheet)){
+            Art.Quality(g);g.Clear(Art.Night);
+            int n=0;
+            foreach(var (hour,w,h) in new[]{(8.2,320,182),(12.5,320,182),(17.1,320,182),(17.6,320,182),(23.5,320,182),(15.5,320,86)}){
+                var state=g.Save();g.TranslateTransform(10+n%3*330,10+n/3*192);
+                widgets.Dusk(g,PanelLayout.Defaults[Dusk],w,h,new DateTime(2026,12,18).AddHours(hour));g.Restore(state);n++;
+            }
+            sheet.Save(Path.Combine(dir,"widgets-dusk.png"));
+        }
+        // Every size and design draws without an error.
+        using(var sheet=new Bitmap(1024,600))using(var g=Graphics.FromImage(sheet)){
+            Art.Quality(g);
+            foreach(int id in new[]{Balance,Dusk,Mixer,Focus})for(int design=0;design<3;design++)for(int w=PanelLayout.Min[id].Width;w<=990;w+=110)for(int h=96;h<=576;h+=96)
+                widgets.Paint(g,id,PanelLayout.Defaults[id] with{Area=new(0,0,w,h),Design=design,Hidden=false,Radius=design*24});
+        }
+        Part[] small=[..deck.Layout];
+        void Small(int id,int x,int y,int w,int h,int design)=>small[id]=small[id] with{Area=PanelLayout.Cells(x,y,w,h),Design=design,Hidden=false};
+        Small(Dusk,0,0,2,1,0);Small(Balance,2,0,2,1,2);Small(Mixer,4,0,3,1,0);Small(Focus,7,0,1,1,0);
+        view.Draft=small;Save("widgets-small");
+        Small(Dusk,0,0,2,2,2);Small(Balance,2,0,2,2,1);Small(Mixer,4,0,3,2,1);Small(Focus,7,0,2,2,1);
+        view.Draft=small;Save("widgets-designs");view.Draft=null;
+        editor.SelectPart(Focus);
+        using(var bmp=new Bitmap(editor.Width,editor.Height)){
+            static void Prepare(Control root){_=root.Handle;foreach(Control child in root.Controls)Prepare(child);}
+            Prepare(editor);editor.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"widgets-editor.png"));
+        }
+        view.Editing=false;Touch(582,600,400);view.StartHome();Touch(583,600,400);Tap(76,565);Save("widgets-gallery");
+        Tap(900,30);Save("widgets-gallery2");
+        view.CancelGesture();view.Dispose();
+        CheckAudio(dir);
+    }
+    // Play silence so this process has its own session, and change only that one.
+    static void CheckAudio(string dir){
+        using var wave=new MemoryStream();
+        using(var w=new BinaryWriter(wave,System.Text.Encoding.ASCII,true)){
+            w.Write("RIFF"u8);w.Write(36+16000);w.Write("WAVEfmt "u8);w.Write(16);w.Write((short)1);w.Write((short)1);
+            w.Write(8000);w.Write(16000);w.Write((short)2);w.Write((short)16);w.Write("data"u8);w.Write(16000);w.Write(new byte[16000]);
+        }
+        wave.Position=0;
+        using var sound=new System.Media.SoundPlayer(wave);
+        using var volumes=new AppVolumes();
+        AppVolume[] Read()=>Task.Run(volumes.Read).GetAwaiter().GetResult();
+        sound.PlayLooping();System.Threading.Thread.Sleep(400);
+        var apps=Read();
+        string result="no session";
+        if(Array.Find(apps,a=>a.Name=="MercuryDeck") is AppVolume own){
+            void Set(int percent,bool mute)=>Task.Run(()=>volumes.Set(own.Name,percent,mute)).GetAwaiter().GetResult();
+            try{
+                Set(37,true);
+                var changed=Read();
+                var now=Array.Find(changed,a=>a.Name==own.Name);
+                if(now is not {Percent:37,Muted:true})throw new Exception("app volume was not applied: "+now);
+                foreach(var other in apps)if(other.Name!=own.Name&&Array.Find(changed,a=>a.Name==other.Name) is AppVolume same&&same.Percent!=other.Percent)throw new Exception("another app changed");
+                result="applied";
+            }finally{Set(own.Percent,own.Muted);}
+        }
+        sound.Stop();
+        File.WriteAllText(Path.Combine(dir,"audio.txt"),$"{result}: {apps.Length} apps");
     }
 }
