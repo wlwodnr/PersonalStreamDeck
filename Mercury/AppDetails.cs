@@ -19,12 +19,12 @@ sealed class AppDetails:Panel {
             Controls.Add(c);
         }
         Label Caption(string s,int x,int y,int w,int h,int size=15){
-            var label=new Label{Text=s,UseMnemonic=false,AutoEllipsis=true,ForeColor=Art.Soft,Font=new Font("Malgun Gothic",size,GraphicsUnit.Pixel),TextAlign=ContentAlignment.MiddleLeft};
+            var label=new Label{Text=s,UseMnemonic=false,AutoEllipsis=true,ForeColor=Art.Soft,Font=Art.Font(size),TextAlign=ContentAlignment.MiddleLeft};
             Add(label,x,y,w,h);return label;
         }
         RichTextBox Value(int y,int height){
             var t=new RichTextBox{ReadOnly=true,Multiline=true,WordWrap=true,DetectUrls=false,ScrollBars=RichTextBoxScrollBars.Vertical,
-                BackColor=Art.Panel,ForeColor=Art.Ink,BorderStyle=BorderStyle.None,Font=new Font("Segoe UI",17,GraphicsUnit.Pixel)};
+                BackColor=Art.Panel,ForeColor=Art.Ink,BorderStyle=BorderStyle.None,Font=Art.Font(17,"Segoe UI")};
             Add(t,24,y,492,height);return t;
         }
         Add(icon,24,28,48,48,false);

@@ -97,14 +97,14 @@ class AppPicker:Form {
     public Image? SelectedIcon=>list.CurrentIcon;
     public AppPicker(string current){
         Text="설치된 프로그램 선택";BackColor=Art.Night;ForeColor=Art.Ink;
-        Font=new Font("Malgun Gothic",16,GraphicsUnit.Pixel);
+        Font=Art.Font(16);
         AutoScaleMode=AutoScaleMode.None;
         var area=Screen.PrimaryScreen!.WorkingArea;
         ClientSize=new(Math.Min(1200,area.Width-48),Math.Min(800,area.Height-80));
         MinimumSize=new(890,736);
         FormBorderStyle=FormBorderStyle.Sizable;MinimizeBox=false;
         StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;
-        var header=new Label{Text="프로그램 선택",Font=new Font("Malgun Gothic",23,GraphicsUnit.Pixel)};
+        var header=new Label{Text="프로그램 선택",Font=Art.Font(23)};
         var guide=new Label{Text="아이콘을 고른 뒤 ‘선택 적용’을 누르거나 Enter 키를 누르세요.",ForeColor=Art.Soft};
         var details=new AppDetails(list);
         var cancel=new Pill{Text="취소",DialogResult=DialogResult.Cancel};

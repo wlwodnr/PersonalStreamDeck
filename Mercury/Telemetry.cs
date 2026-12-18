@@ -11,7 +11,11 @@ readonly record struct Metrics(int? Cpu,int? Gpu,int? Ram,uint? Temp,ulong Used,
 
 sealed class Telemetry:IDisposable {
     [StructLayout(LayoutKind.Sequential)]
-    struct Memory {public uint Length,Load;public ulong Total,Free,Page,PageFree,Virtual,VirtualFree,Extended;}
+    internal struct Memory {public uint Length,Load;public ulong Total,Free,Page,PageFree,Virtual,VirtualFree,Extended;}
+    internal static Memory ReadMemory(){
+        Memory memory=new(){Length=(uint)Marshal.SizeOf<Memory>()};
+        return GlobalMemoryStatusEx(ref memory)?memory:default;
+    }
     [StructLayout(LayoutKind.Sequential)]
     struct VideoMemory {public ulong Total,Free,Used;}
     [StructLayout(LayoutKind.Sequential)]
@@ -35,8 +39,8 @@ sealed class Telemetry:IDisposable {
             if(lastTime!=0 && elapsed>0)cpu=(int)Math.Clamp(Math.Round(100d*(elapsed-idle+lastIdle)/elapsed),0,100);
             lastTime=kernel+user;lastIdle=idle;
         }
-        Memory memory=new(){Length=(uint)Marshal.SizeOf<Memory>()};
-        if(GlobalMemoryStatusEx(ref memory))ram=(int)memory.Load;
+        var memory=ReadMemory();
+        if(memory.Total>0)ram=(int)memory.Load;
         VideoMemory video=default;
         if(!disabled)try{
             if(!initialized)initialized=nvmlInit_v2()==0;

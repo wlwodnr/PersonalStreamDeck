@@ -2,9 +2,33 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Diagnostics;
 
+// Drawing helpers run on the UI thread. GDI objects are cached because the touch panel repaints at 60 fps while animating.
 static class Art {
-    public static Color C(string s)=>ColorTranslator.FromHtml(s);
-    public static readonly Color Night=C("#171721"),Panel=C("#222231"),Ink=C("#ededf3"),Soft=C("#c3c3cc"),Blue=C("#5266eb");
+    static readonly Dictionary<string,Color> colors=new();
+    public static Color C(string s){
+        if(!colors.TryGetValue(s,out var c)){
+            if(colors.Count>=512)colors.Clear();
+            colors[s]=c=ColorTranslator.FromHtml(s);
+        }
+        return c;
+    }
+    public static string Hex(Color c)=>$"#{c.R:X2}{c.G:X2}{c.B:X2}";
+    public static readonly Color Night=C("#171721"),Panel=C("#222231"),Ink=C("#ededf3"),Soft=C("#c3c3cc"),Blue=C("#5266eb"),Control=C("#333347");
+    static readonly Dictionary<(string,int),Font> fonts=new();
+    public static Font Font(int pixels,string family="Malgun Gothic"){
+        if(!fonts.TryGetValue((family,pixels),out var f))fonts[(family,pixels)]=f=new Font(family,pixels,FontStyle.Regular,GraphicsUnit.Pixel);
+        return f;
+    }
+    static readonly Dictionary<int,SolidBrush> brushes=new();
+    public static SolidBrush Brush(Color c){
+        if(!brushes.TryGetValue(c.ToArgb(),out var b)){
+            if(brushes.Count>=256){foreach(var old in brushes.Values)old.Dispose();brushes.Clear();}
+            brushes[c.ToArgb()]=b=new SolidBrush(c);
+        }
+        return b;
+    }
+    static readonly StringFormat centered=new(){Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,
+        FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter};
     public static void Quality(Graphics g){
         g.SmoothingMode=SmoothingMode.AntiAlias;
         g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
@@ -23,28 +47,59 @@ static class Art {
     }
     public static void Box(Graphics g,Rectangle r,int radius,Color c,Color? stroke=null){
         using var p=Shape(r,radius);
-        using var b=new SolidBrush(c);g.FillPath(b,p);
+        g.FillPath(Brush(c),p);
         if(stroke.HasValue){using var pen=new Pen(stroke.Value,2);g.DrawPath(pen,p);}
     }
-    public static void Text(Graphics g,string text,Rectangle r,int size,Color c,string font="Malgun Gothic"){
-        using var f=new Font(font,size,FontStyle.Regular,GraphicsUnit.Pixel);
-        using var b=new SolidBrush(c);
-        using var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,
-            FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter};
-        g.DrawString(text,f,b,r,fmt);
-    }
+    public static void Text(Graphics g,string text,Rectangle r,int size,Color c,string font="Malgun Gothic")=>
+        g.DrawString(text,Font(size,font),Brush(c),r,centered);
+    // Base64 images are long strings. Look them up by reference first so a repaint does not hash every image again.
+    static readonly Dictionary<string,Bitmap> byReference=new(ReferenceEqualityComparer.Instance);
     static readonly Dictionary<string,Bitmap> images=new();
+    static readonly Dictionary<(Bitmap,int,int),Bitmap> scaled=new();
     public static Bitmap DecodeImage(string data){
-        if(!images.TryGetValue(data,out var img)){
+        if(byReference.TryGetValue(data,out var img))return img;
+        if(!images.TryGetValue(data,out img)){
+            if(images.Count>=96)ClearImages();
             using var ms=new MemoryStream(Convert.FromBase64String(data));
             using var source=Image.FromStream(ms);
-            if(images.Count>=32){
-                var oldest=images.First();
-                images.Remove(oldest.Key);oldest.Value.Dispose();
-            }
             images[data]=img=new Bitmap(source);
         }
+        if(byReference.Count>=1024)byReference.Clear();
+        byReference[data]=img;
         return img;
+    }
+    static void ClearImages(){
+        foreach(var b in scaled.Values)b.Dispose();
+        foreach(var b in images.Values)b.Dispose();
+        scaled.Clear();images.Clear();byReference.Clear();
+    }
+    // Resample once per size instead of running bicubic scaling on every frame.
+    public static Bitmap Scaled(Bitmap source,int w,int h){
+        if(w<1||h<1||source.Width==w&&source.Height==h)return source;
+        if(!scaled.TryGetValue((source,w,h),out var bmp)){
+            if(scaled.Count>=256){foreach(var b in scaled.Values)b.Dispose();scaled.Clear();}
+            bmp=new Bitmap(w,h);
+            using(var g=Graphics.FromImage(bmp)){Quality(g);g.DrawImage(source,0,0,w,h);}
+            scaled[(source,w,h)]=bmp;
+        }
+        return bmp;
+    }
+    // Fit an image into a width x height PNG and return it as Base64. Cover crops, otherwise the image keeps a margin.
+    public static string Thumbnail(Image src,int width,int height,bool cover=false,int margin=0){
+        using var bmp=new Bitmap(width,height);
+        using(var g=Graphics.FromImage(bmp)){
+            Quality(g);
+            float fx=(float)(width-2*margin)/src.Width,fy=(float)(height-2*margin)/src.Height;
+            float scale=cover?Math.Max(fx,fy):Math.Min(fx,fy);
+            float w=src.Width*scale,h=src.Height*scale;
+            g.DrawImage(src,(width-w)/2,(height-h)/2,w,h);
+        }
+        return Png(bmp);
+    }
+    public static string Png(Image image){
+        using var ms=new MemoryStream();
+        image.Save(ms,System.Drawing.Imaging.ImageFormat.Png);
+        return Convert.ToBase64String(ms.ToArray());
     }
     public static void Key(Graphics g,Rectangle r,Tile t,bool selected,bool editor){
         if(t.Empty){
@@ -64,7 +119,8 @@ static class Art {
         if(icon){
             var area=new Rectangle(r.X+(r.Width-side)/2,cy-side/2,side,side);
             if(t.Image!=""){
-                g.DrawImage(DecodeImage(t.Image),area);
+                var picture=Scaled(DecodeImage(t.Image),side,side);
+                g.DrawImage(picture,area);
             }else if(t.Icon==2){
                 using var pen=new Pen(ink,2){LineJoin=LineJoin.Round};
                 int x=r.X+r.Width/2,w=side*35/100,h=side/4;
@@ -110,6 +166,26 @@ class Board:Control {
 
 class DisplayView:IDisposable {
     readonly TouchPanel window=new();
+    readonly System.Windows.Forms.Timer hold=new(){Interval=700};
+    internal HomeEditor? Home;
+    internal Func<Part[],bool>? SaveHome;
+    bool CanArrange(Point point){
+        if(Editing||Draft!=null||widgets.Details>=0)return false;
+        int id=PanelLayout.Hit(Data.Layout,point);
+        return id!=PanelLayout.Volume&&id!=PanelLayout.Ram;
+    }
+    internal Part[] Compose()=>PanelLayout.Compose(Data.Layout,Data.Profiles[Current]);
+    internal string? LayoutError(Part[] parts)=>PanelLayout.Error(parts);
+    internal void FitButtons(Part[] parts)=>PanelLayout.FitButtons(parts,Data.Profiles[Current]);
+    internal string PartName(int i,Part[] parts)=>parts[i].Interaction?.Name is {Length:>0} name?name:
+        parts[i].Interaction!=null?"버튼":parts[i].Caption is {Length:>0} title?title:PanelLayout.Label(i);
+    internal void StartHome(){
+        hold.Stop();
+        if(origin is not Point p||moved||!CanArrange(p))return;
+        CancelGesture();
+        Home=new HomeEditor(this,PanelLayout.Hit(Compose(),p));
+        window.Invalidate();
+    }
     internal readonly Widgets widgets;
     int? lastVolume;
     readonly System.Windows.Forms.Timer timer=new(){Interval=16};
@@ -131,8 +207,7 @@ class DisplayView:IDisposable {
     Part[] Layout=>Draft??Data.Layout;
     int VolumeX(Point p)=>PanelLayout.Map(Layout,PanelLayout.Volume,p).X;
     public int Current;
-    public int[] Pages=new int[3];
-    public Action<int,int>? Changed;
+    public Action<int>? Changed;
     public bool Editing=true;
     public TouchPanel Window=>window;
     public DisplayView(){
@@ -143,26 +218,41 @@ class DisplayView:IDisposable {
         window.ShowInTaskbar=false;
         window.StartPosition=FormStartPosition.Manual;
         window.Paint+=PaintPanel;
+        hold.Tick+=(_,_)=>StartHome();
         window.MouseDown+=(_,e)=>{
             if(e.Button!=MouseButtons.Left)return;
-            widgets.Sliding=PanelLayout.Hit(Layout,e.Location)==PanelLayout.Volume&&Widgets.VolumeBar.Contains(PanelLayout.Map(Layout,PanelLayout.Volume,e.Location));
+            if(Home!=null){Home.Down(e.Location);return;}
+            if(CanArrange(e.Location))hold.Start();
+            widgets.Sliding=widgets.Details<0&&PanelLayout.Hit(Layout,e.Location)==PanelLayout.Volume&&Widgets.VolumeBar.Contains(PanelLayout.Map(Layout,PanelLayout.Volume,e.Location));
             target=shortcuts.Foreground();
             maxTravel=0;
             touchStart=Environment.TickCount64;
             lastVolume=null;
             origin=e.Location;moved=false;offset=0;initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();
         };
-        window.MouseCaptureChanged+=(_,_)=>{if(origin!=null&&!window.Capture)CancelGesture();};
-        window.MouseMove+=(_,e)=>{if(origin!=null)Drag(e.Location);};
-        window.MouseUp+=(_,e)=>{if(origin!=null&&e.Button==MouseButtons.Left)Release(e.Location);};
+        window.MouseCaptureChanged+=(_,_)=>{if(!window.Capture){Home?.Interrupt();if(origin!=null)CancelGesture();}};
+        window.MouseMove+=(_,e)=>{if(Home!=null)Home.Move(e.Location);else if(origin!=null)Drag(e.Location);};
+        window.MouseUp+=(_,e)=>{if(e.Button!=MouseButtons.Left)return;
+            hold.Stop();
+            if(Home!=null)Home.Up(e.Location);else if(origin!=null)Release(e.Location);};
         timer.Tick+=(_,_)=>{
             double t=Math.Min(1,clock.Elapsed.TotalMilliseconds/160.0);
             offset=(int)(initial*Math.Pow(1-t,3));
-            if(t>=1 && Environment.TickCount64>=until){timer.Stop();pressed=-1;message="";}
+            long left=until-Environment.TickCount64;
+            if(t>=1){
+                // Once the slide settles, wait for the message to expire without repainting every frame.
+                if(left<=0){timer.Stop();pressed=-1;message="";}
+                else timer.Interval=(int)Math.Min(left,int.MaxValue);
+            }
             window.Invalidate();
         };
     }
-    public void CancelGesture(){shortcuts.Clear();widgets.Details=-1;widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
+    public void CancelGesture(){hold.Stop();Home=null;shortcuts.Clear();widgets.Details=-1;widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
+    // Show feedback or a pressed state until the given time. initial is the slide offset to animate back from.
+    void Animate(long duration,int from=0){
+        until=duration<0?0:Environment.TickCount64+duration;initial=from;
+        clock.Restart();timer.Interval=16;timer.Start();window.Invalidate();
+    }
     public void Open(Screen screen){window.Bounds=screen.Bounds;window.Show();widgets.Start();}
     void Drag(Point point){
         var a=origin!.Value;
@@ -175,22 +265,17 @@ class DisplayView:IDisposable {
         maxTravel=Math.Max(maxTravel,Math.Max(Math.Abs(x),y));
         moved|=maxTravel>12;
         if(!moved)return;
+        hold.Stop();
         if(maxTravel>=48)widgets.Details=-1;
         offset=Math.Abs(x)>1.5*y?Math.Clamp(x,-672,672):0;
         if(Current+Math.Sign(x) is <0 or >2)offset=Math.Clamp(offset/5,-32,32);
         window.Invalidate();
     }
     bool SameShortcut(Point start,Point end){
-        if(widgets.Details>=0||maxTravel>32||PanelLayout.Hit(Layout,start)!=PanelLayout.Grid||
-            PanelLayout.Hit(Layout,end)!=PanelLayout.Grid)return false;
-        Point Local(Point p){
-            var mapped=PanelLayout.Map(Layout,PanelLayout.Grid,p);
-            return new(mapped.X-348,mapped.Y-148);
-        }
-        var profile=Data.Profiles[Current];
-        var first=Local(start);var last=Local(end);
-        return profile.Pages()[Pages[Current]].Any(s=>profile.Tiles[s.Index].Action==3&&
-            s.Rect.Contains(first)&&s.Rect.Contains(last));
+        if(widgets.Details>=0||maxTravel>32)return false;
+        var parts=Compose();
+        int i=PanelLayout.Hit(parts,start);
+        return i>=0&&PanelLayout.Hit(parts,end)==i&&parts[i].Interaction?.Action==3;
     }
     void Release(Point point){
         var a=origin!.Value;
@@ -205,32 +290,40 @@ class DisplayView:IDisposable {
         int delta=Math.Sign(offset);
         if(Math.Abs(offset)>=48 && Current+delta is >=0 and <=2){
             Current+=delta;offset-=delta*672;
-            Changed?.Invoke(Current,Pages[Current]);
+            Changed?.Invoke(Current);
         }
-        initial=offset;until=0;clock.Restart();timer.Start();
+        Animate(-1,offset);
     }
-    void Feedback(string text){
-        message=text;until=Environment.TickCount64+950;initial=0;clock.Restart();timer.Start();window.Invalidate();
+    bool memoryNotice;
+    void Feedback(string text,bool memory=false){
+        memoryNotice=memory;
+        message=text;Animate(950);
     }
     async Task CleanMemory(){
-        if(cleaning){Feedback("메모리 정리 중…");return;}
+        if(cleaning){Feedback("메모리 정리 중…",true);return;}
         long wait=nextCleanup-Environment.TickCount64;
-        if(wait>0){Feedback($"{(wait+999)/1000}초 후 다시 정리할 수 있어요");return;}
+        if(wait>0){Feedback($"{(wait+999)/1000}초 후 다시 정리할 수 있어요",true);return;}
         cleaning=true;
-        Feedback("메모리 정리 중…");
+        Feedback("메모리 정리 중…",true);
         string result;
         try{result=await Cleanup();}
         catch(Exception){result="메모리 정리 실패";}
         finally{cleaning=false;nextCleanup=Environment.TickCount64+10000;}
         if(!window.IsDisposed&&origin==null&&!Editing){
-            Feedback(result);until=Environment.TickCount64+2400;
+            memoryNotice=true;message=result;Animate(4500);
         }
     }
     async void Tap(Point p){
-        int id=PanelLayout.Hit(Layout,p);
+        var parts=Draft??Compose();
+        int id=PanelLayout.Hit(parts,p);
+        if(widgets.Details>=0&&(new Rectangle(348,148,660,368).Contains(p)||id<PanelLayout.Cpu||id>PanelLayout.Ram)){
+            widgets.Details=-1;window.Invalidate();return;
+        }
         if(id<0)return;
-        p=PanelLayout.Map(Layout,id,p);
-        if(id is >=PanelLayout.Cpu and <PanelLayout.Grid){
+        if(parts[id].Interaction is Tile tile){RunButton(id,tile);return;}
+        if(id>=PanelLayout.Frame)return;
+        p=PanelLayout.Map(parts,id,p);
+        if(id is >=PanelLayout.Cpu and <=PanelLayout.Ram){
             if(id==PanelLayout.Ram&&!Editing&&Environment.TickCount64-touchStart<600){
                 widgets.Details=-1;
                 await CleanMemory();return;
@@ -243,74 +336,65 @@ class DisplayView:IDisposable {
             if(Editing){Feedback("사용 모드에서 미디어를 제어할 수 있어요");return;}
             if(Widgets.Mute.Contains(p)){
                 if(!widgets.Volume(null))Feedback("오디오 출력 장치를 확인하세요");
-            }else if(!await widgets.TransportKey((p.X-Widgets.Transport.Left)/96)&&!window.IsDisposed&&origin==null)
+            }else if(!await widgets.TransportKey((p.X-Widgets.Transport.Left)*3/Widgets.Transport.Width)&&!window.IsDisposed&&origin==null)
                 Feedback("재생 앱에서 지원하지 않는 동작이에요");
             return;
         }
-        if(widgets.Details>=0&&p.X>=345&&p.Y>=142&&p.Y<522){
-            widgets.Details=-1;window.Invalidate();return;
-        }
-        var profile=Data.Profiles[Current];
-        var pages=profile.Pages();
-        if(p.Y>=500 && p.Y<584 && p.X>=16 && p.X<336){
-            widgets.Details=-1;
-            int change=p.X<108?-1:p.X>=244?1:0;
-            Pages[Current]=Math.Clamp(Pages[Current]+change,0,pages.Count-1);
-            Changed?.Invoke(Current,Pages[Current]);window.Invalidate();return;
-        }
-        var key=pages[Pages[Current]].Find(s=>s.Rect.Contains(p.X-348,p.Y-148));
-        if(key==null || profile.Tiles[key.Index].Empty)return;
-        pressed=key.Index;
-        if(!Editing&&profile.Tiles[pressed].Action==3){
-            shortcuts.Enqueue(profile.Tiles[pressed],target);
-            until=Environment.TickCount64+200;initial=0;clock.Restart();timer.Start();window.Invalidate();
+    }
+    void RunButton(int index,Tile tile){
+        if(tile.Empty)return;
+        pressed=index;
+        if(!Editing&&tile.Action==3){
+            shortcuts.Enqueue(tile,target);
+            Animate(200);
             return;
         }
-        try{message=Editing?"편집 중 · 실행 안 함":Actions.Run(profile.Tiles[pressed]);}
+        memoryNotice=false;
+        try{message=Editing?"편집 중 · 실행 안 함":Actions.Run(tile);}
         catch(Exception ex){message=ex.Message;}
-        until=Environment.TickCount64+650;initial=0;clock.Restart();timer.Start();window.Invalidate();
+        Animate(650);
     }
     void PaintPanel(object? sender,PaintEventArgs e){
         var g=e.Graphics;Art.Quality(g);
         g.Clear(Art.Night);
-        Render(g,Layout);
+        widgets.TrimFrames(Home?.Parts??Draft??Layout,Home?.PreviewFrames==true);
+        if(Home!=null)Home.Paint(g);else Render(g,Draft??Compose());
     }
     internal void Render(Graphics g,Part[] parts){
-        for(int i=0;i<parts.Length;i++){
+        void Icons(Part[] items,int profile,int shift){
+            for(int i=PanelLayout.Buttons;i<items.Length;i++){
+                if(items[i].Hidden||items[i].Area.IsEmpty)continue;
+                var r=Rectangle.Inflate(items[i].Area,-5,-5);r.Offset(shift,0);
+                Art.Key(g,r,items[i].Interaction!,profile==Current&&pressed==i,false);
+            }
+        }
+        int shift=offset*1024/672;
+        Icons(parts,Current,-shift);
+        int neighbor=Current+Math.Sign(shift);
+        if(shift!=0&&neighbor is >=0 and <3)
+            Icons(PanelLayout.Compose(Data.Layout,Data.Profiles[neighbor]),neighbor,Math.Sign(shift)*1024-shift);
+        for(int i=0;i<PanelLayout.Buttons;i++){
             var part=parts[i];
+            if(part.Hidden)continue;
+            if(part.Interaction is Tile tile){Art.Key(g,Rectangle.Inflate(part.Area,-5,-5),tile,pressed==i,false);continue;}
             PanelLayout.Draw(g,i,part,()=>{
-                if(i<PanelLayout.Grid)widgets.Paint(g,i,part);
-                else if(i==PanelLayout.Grid)DrawGrid(g,parts);
+                if(PanelLayout.Optional(i))widgets.Paint(g,i,part);
                 else if(i==PanelLayout.Profiles)DrawProfiles(g,part);
-                else DrawPages(g,part);
             });
         }
-    }
-    void DrawGrid(Graphics g,Part[] parts){
         if(widgets.Details>=0)widgets.PaintDetails(g,parts[3+widgets.Details].Highlight);
-        else for(int i=0;i<3;i++){
-            int shift=(i-Current)*672-offset;if(Math.Abs(shift)>=672)continue;
-            var profile=Data.Profiles[i];var pages=profile.Pages();
-            Pages[i]=Math.Min(Pages[i],pages.Count-1);
-            foreach(var s in pages[Pages[i]]){
-                var r=s.Rect;r.Offset(348+shift,148);
-                Art.Key(g,r,profile.Tiles[s.Index],i==Current&&pressed==s.Index,false);
-            }
+        if(memoryNotice&&message!=""){
+            Rectangle banner=new(212,516,600,64);
+            Art.Box(g,banner,22,Art.Panel,Art.Ink);
+            Art.Text(g,message,banner,22,Art.Ink);
         }
     }
     void DrawProfiles(Graphics g,Part part){
-        Art.Box(g,new(348,528,660,56),part.Radius,part.Background);
-        Art.Box(g,new(348+Math.Clamp(Current*220+offset*220/672,0,440),528,220,56),part.Radius,part.Highlight);
-        for(int i=0;i<3;i++)Art.Text(g,Deck.Names[i],new(348+220*i,528,220,56),part.Font(20),part.Text);
-        if(message!=""){Art.Box(g,new(348,528,660,56),28,Art.Panel);Art.Text(g,message,new(360,528,636,56),18,Art.Ink);}
+        int w=part.Area.Width-10,h=part.Area.Height-10;
+        Art.Box(g,new(0,0,w,h),part.Radius,part.Background);
+        Art.Box(g,new(Math.Clamp((Current*672+offset)*w/2016,0,w-w/3),0,w/3,h),part.Radius,part.Highlight);
+        for(int i=0;i<3;i++)Art.Text(g,Deck.Names[i],new(w*i/3,0,w/3,h),part.Font(20),part.Text);
+        if(!memoryNotice&&message!=""){Art.Box(g,new(0,0,w,h),28,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
     }
-    void DrawPages(Graphics g,Part part){
-        var count=Data.Profiles[Current].Pages().Count;
-        Art.Box(g,new(16,500,320,84),part.Radius,part.Background);
-        Art.Text(g,"‹",new(16,500,92,84),36,Pages[Current]>0?part.Text:Color.DimGray);
-        Art.Text(g,"›",new(244,500,92,84),36,Pages[Current]+1<count?part.Text:Color.DimGray);
-        Art.Text(g,$"{Pages[Current]+1}  /  {count}",new(100,508,152,34),part.Font(22),part.Text);
-        Art.Text(g,Editing?"편집 미리보기":"버튼 페이지",new(98,544,156,28),part.Font(15),part.Highlight);
-    }
-    public void Dispose(){shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
+    public void Dispose(){hold.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
 }

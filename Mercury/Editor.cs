@@ -10,7 +10,7 @@ class Pill:Button {
     protected override void OnPaint(PaintEventArgs e){
         var g=e.Graphics;Art.Quality(g);g.Clear(Parent!.BackColor);
         var r=Rectangle.Inflate(ClientRectangle,-1,-1);
-        var c=Accent?Art.Blue:Art.C("#333347");
+        var c=Accent?Art.Blue:Art.Control;
         if(ClientRectangle.Contains(PointToClient(Cursor.Position)))c=ControlPaint.Light(c,.14f);
         Art.Box(g,r,Math.Min(19,r.Height/2),c,Focused?Art.Soft:null);
         if(Swatch is Color color){
@@ -25,9 +25,9 @@ partial class Editor:Form {
     internal readonly DisplayView display=new();
     internal readonly Board board=new();
     readonly Pill[] tabs=new Pill[3];
-    readonly Label status,number,page,details,info;
-    readonly Pill fill,ink,prev,next,undoButton,redoButton,run,save,paste;
-    readonly ComboBox cols,rows,icons,span,style,action;
+    readonly Label status,number,details,info;
+    readonly Pill fill,ink,undoButton,redoButton,run,save,paste;
+    readonly ComboBox cols,rows,icons,style,action;
     readonly NumericUpDown radius,size;
     readonly TextBox name,target;
     readonly Pill browse,folder,installed;
@@ -36,17 +36,18 @@ partial class Editor:Form {
     readonly Stack<Deck> undo=new(),redo=new();
     Deck data=>display.Data;
     Profile profile=>data.Profiles[display.Current];
-    int pg {get=>display.Pages[display.Current];set=>display.Pages[display.Current]=value;}
     int selected;
     Tile key=>profile.Tiles[selected];
     Tile? copied;
     bool loading,dirty;
     string saved;
     bool connected;
-    public Editor(Deck deck){
+    readonly bool single;
+    public Editor(Deck deck,bool single=false){
+        this.single=single;
         display.Data=deck;saved=deck.Encode();
         Text="Mercury Deck  ·  버튼 편집기";BackColor=Art.Night;ForeColor=Art.Ink;
-        Font=new Font("Malgun Gothic",15,GraphicsUnit.Pixel);
+        Font=Art.Font(15);
         AutoScaleMode=AutoScaleMode.None;ClientSize=new(1112,752);
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         StartPosition=FormStartPosition.Manual;
@@ -61,19 +62,16 @@ partial class Editor:Form {
         run=Btn(this,"사용 모드",922,22,162,ToggleMode);run.Accent=true;
         var line=new Panel{BackColor=Art.C("#363645"),Bounds=new(28,78,1056,1)};Controls.Add(line);
         for(int i=0;i<3;i++){
-            int n=i;tabs[i]=Btn(this,Deck.Names[i],30+94*i,105,88,()=>Switch(n,display.Pages[n]));
+            int n=i;tabs[i]=Btn(this,Deck.Names[i],30+94*i,105,88,()=>Switch(n));
         }
         Btn(this,"화면 배치",322,105,124,EditLayout);
         cols=List(this,462,108,106,Enumerable.Range(2,5).Select(n=>$"{n}열").ToArray(),i=>ResizeGrid(i+2,profile.Rows));
         rows=List(this,578,108,112,Enumerable.Range(2,3).Select(n=>$"{n}행").ToArray(),i=>ResizeGrid(profile.Columns,i+2));
         details=Lab(this,"",30,156,420,34,15,true);
-        prev=Btn(this,"‹",486,154,48,()=>Switch(display.Current,pg-1));
-        page=Lab(this,"",538,154,98,38,16);page.TextAlign=ContentAlignment.MiddleCenter;
-        next=Btn(this,"›",642,154,48,()=>Switch(display.Current,pg+1));
         board.Location=new(30,210);Controls.Add(board);
         board.Pick=id=>{selected=id;Sync();};
         board.Swap=(a,b)=>Change(()=>{(profile.Tiles[a],profile.Tiles[b])=(profile.Tiles[b],profile.Tiles[a]);selected=b;});
-        Lab(this,"버튼을 끌어 위치를 바꾸세요. 빈칸을 선택하면 새 버튼을 만들 수 있어요.",30,596,665,30,15,true);
+        Lab(this,"버튼 목록입니다. 홈 화면 위치는 위의 화면 배치에서 변경하세요.",30,596,665,30,15,true);
         Btn(this,"버튼 복사",30,637,113,()=>{copied=key with{};Sync();});
         paste=Btn(this,"붙여넣기",152,637,113,()=>{if(copied!=null)Change(()=>profile.Tiles[selected]=copied with{});});
         Btn(this,"비우기",274,637,106,()=>Change(()=>profile.Tiles[selected]=new Tile()));
@@ -86,20 +84,20 @@ partial class Editor:Form {
         number=Lab(side,"",20,10,320,37,20);
         Lab(side,"버튼 이름",20,53,140,24,14,true);
         name=Input(side,20,81,327);name.MaxLength=32;
-        name.TextChanged+=(_,_)=>{if(!loading)Change(()=>key.Name=name.Text,false);};
+        name.TextChanged+=(_,_)=>{if(!loading)Change(()=>key.Name=name.Text,false,name);};
         Lab(side,"아이콘",20,122,190,24,14,true);
         icons=List(side,20,148,174,Tile.Labels,i=>Change(()=>{key.Icon=i;key.Image="";}));
         Btn(side,"이미지 선택",202,143,145,ImportIcon);
         Lab(side,"표시 방식",20,191,150,24,14,true);Lab(side,"버튼 크기",190,191,145,24,14,true);
         style=List(side,20,217,158,["아이콘 + 이름","아이콘만","이름만"],i=>Change(()=>key.Style=i));
-        span=List(side,190,217,157,["1 × 1","2 × 1","1 × 2","2 × 2"],i=>Change(()=>key.Span=i));
+        Lab(side,"1 × 1 고정",190,217,157,30,15);
         fill=Btn(side,"배경색",20,263,158,()=>PickColor(true));
         ink=Btn(side,"글자 · 아이콘",190,263,157,()=>PickColor(false));
         Lab(side,"글자 크기",20,313,150,24,14,true);Lab(side,"모서리 반경",190,313,150,24,14,true);
         size=Number(side,20,342,12,28,n=>Change(()=>key.Size=n));
         radius=Number(side,190,342,0,36,n=>Change(()=>key.Radius=n));
         Lab(side,"실행 동작",20,388,150,24,14,true);
-        action=List(side,20,416,327,["동작 없음","프로그램 · 파일 · 폴더","웹사이트","단축키"],i=>Change(()=>{key.Action=i;key.Target="";key.AppName="";key.Shortcut=Keys.None;key.Win=false;}));
+        action=List(side,20,416,327,["동작 없음","프로그램 · 파일 · 폴더","웹사이트","단축키"],i=>Change(()=>{key.Action=i;key.Browser="";key.Target="";key.AppName="";key.Shortcut=Keys.None;key.Win=false;}));
         winKey=Put(side,new CheckBox{Text="Win 키 포함"},20,502,130,38);
         winKey.CheckedChanged+=(_,_)=>{if(!loading)Change(()=>key.Win=winKey.Checked);};
         clipboard=Btn(side,"클립보드  Win + V",157,502,190,()=>Change(()=>{key.Win=true;key.Shortcut=Keys.V;}));
@@ -107,7 +105,7 @@ partial class Editor:Form {
         target.TextChanged+=(_,_)=>{
             if(!loading && key.Action!=3)Change(()=>{
                 key.Target=target.Text.Trim().Trim('"');key.AppName="";
-            },false);
+            },false,target);
         };
         target.KeyDown+=(_,e)=>{
             if(key.Action!=3)return;
@@ -118,10 +116,36 @@ partial class Editor:Form {
         };
         installed=Btn(side,"설치 앱 선택",20,502,123,PickApp);
         installed.Accent=true;
+        browserButton=Btn(side,"Windows 기본",20,502,168,ChooseBrowser);
+        fetchIcon=Btn(side,"아이콘 가져오기",194,502,153,FetchIcon);fetchIcon.Accent=true;
         browse=Btn(side,"파일 탐색기",149,502,112,()=>Browse(false));
         folder=Btn(side,"폴더",267,502,80,()=>Browse(true));
-        Lab(side,"편집 중에는 터치해도 실행되지 않아요.\n저장 후 사용 모드에서 실행할 수 있어요.",20,552,330,58,14,true);
-        display.Changed=(n,p)=>Switch(n,p,false);
+        var touchHint=Lab(side,"편집 중에는 터치해도 실행되지 않아요.\n저장 후 사용 모드에서 실행할 수 있어요.",20,552,330,58,14,true);
+        if(single){
+            foreach(Control c in Controls)c.Visible=c==side||c==info;
+            Text="Mercury Deck  ·  버튼 설정";
+            touchHint.Text="적용 후 편집기에서 저장하면 반영돼요.";
+            FormBorderStyle=FormBorderStyle.FixedDialog;StartPosition=FormStartPosition.CenterParent;
+            MinimizeBox=false;ClientSize=new(391,740);side.Location=new(12,10);
+            info.Bounds=new(18,641,355,44);
+            CancelButton=Btn(this,"취소",12,692,141,()=>DialogResult=DialogResult.Cancel);
+            Btn(this,"버튼 적용",161,692,218,()=>{
+                if(Actions.Validate(key) is string error){MessageBox.Show(this,error,"동작 확인");return;}
+                DialogResult=DialogResult.OK;
+            }).Accent=true;
+            ResumeLayout();Sync();return;
+        }
+        display.SaveHome=parts=>{
+            if(display.Editing||dirty||display.LayoutError(parts)!=null)return false;
+            if(display.Compose().SequenceEqual(parts))return true;
+            var before=Clone();
+            PanelLayout.Store(data,display.Current,parts);
+            try{data.Save();}
+            catch(Exception){display.Data=before;return false;}
+            saved=data.Encode();undo.Push(before);redo.Clear();Sync();
+            return true;
+        };
+        display.Changed=n=>Switch(n,false);
         FormClosing+=(_,e)=>{
             if(!dirty)return;
             var answer=MessageBox.Show(this,"변경 내용을 저장하고 종료할까요?","Mercury Deck",MessageBoxButtons.YesNoCancel);
@@ -136,6 +160,10 @@ partial class Editor:Form {
         };
         ResumeLayout();Sync();
     }
+    protected override void Dispose(bool disposing){
+        if(disposing&&single)display.Dispose();
+        base.Dispose(disposing);
+    }
     void Connect(){
         var screens=Screen.AllScreens.Where(s=>!s.Primary&&s.Bounds.Size==new Size(1024,600)).ToArray();
         if(screens.Length==1){display.Open(screens[0]);connected=true;}
@@ -146,7 +174,7 @@ partial class Editor:Form {
     }
     static Label Lab(Control p,string s,int x,int y,int w,int h,int pixels,bool muted=false)=>
         Put(p,new Label{Text=s,TextAlign=ContentAlignment.MiddleLeft,ForeColor=muted?Art.Soft:Art.Ink,
-            Font=new Font("Malgun Gothic",pixels,GraphicsUnit.Pixel)},x,y,w,h);
+            Font=Art.Font(pixels)},x,y,w,h);
     static Pill Btn(Control p,string s,int x,int y,int w,Action click){
         var b=Put(p,new Pill{Text=s},x,y,w,38);b.Click+=(_,_)=>click();return b;
     }
@@ -176,7 +204,7 @@ partial class Editor:Form {
     void PickColor(bool background){
         using var dlg=new ColorDialog{FullOpen=true,Color=Art.C(background?key.Fill:key.Ink)};
         if(dlg.ShowDialog(this)==DialogResult.OK)Change(()=>{
-            string hex=$"#{dlg.Color.R:X2}{dlg.Color.G:X2}{dlg.Color.B:X2}";
+            string hex=Art.Hex(dlg.Color);
             if(background)key.Fill=hex;else key.Ink=hex;
         });
     }
@@ -191,12 +219,7 @@ partial class Editor:Form {
     internal void ApplyProgram(InstalledApp app,Image? cached=null){
         using var loaded=cached==null?ShellIcons.Load(app):null;
         var icon=cached??loaded;
-        string encoded="";
-        if(icon!=null){
-            using var ms=new MemoryStream();
-            icon.Save(ms,System.Drawing.Imaging.ImageFormat.Png);
-            encoded=Convert.ToBase64String(ms.ToArray());
-        }
+        string encoded=icon==null?"":Art.Png(icon);
         Change(()=>{
             key.Action=1;
             key.Target=app.Id.Length==0?app.Path:AppCatalog.Prefix+app.Id;
@@ -230,50 +253,52 @@ partial class Editor:Form {
         });
     }
     void ImportIcon(){
-        using var f=new OpenFileDialog{Filter="아이콘 이미지|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico"};
+        using var f=new OpenFileDialog{Filter="아이콘 이미지|*.avif;*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.ico"};
         if(f.ShowDialog(this)!=DialogResult.OK)return;
         try{
-            using var src=Image.FromFile(f.FileName);
-            using var bmp=new Bitmap(160,160);
-            using(var g=Graphics.FromImage(bmp)){
-                Art.Quality(g);float scale=156f/Math.Max(src.Width,src.Height);
-                float w=scale*src.Width,h=scale*src.Height;g.DrawImage(src,(160-w)/2,(160-h)/2,w,h);
-            }
-            using var ms=new MemoryStream();bmp.Save(ms,System.Drawing.Imaging.ImageFormat.Png);
-            Change(()=>{key.Image=Convert.ToBase64String(ms.ToArray());key.Icon=0;key.Style=0;});
+            using var src=PictureLoader.Load(f.FileName);
+            string image=Art.Thumbnail(src,160,160,margin:2);
+            Change(()=>{key.Image=image;key.Icon=0;key.Style=0;});
         }catch(Exception ex){MessageBox.Show(this,ex.Message,"이미지를 열 수 없어요");}
     }
     void ResizeGrid(int c,int r)=>Change(()=>{profile.Columns=c;profile.Rows=r;selected=0;});
-    void Switch(int index,int pageIndex,bool cancel=true){
+    void Switch(int index,bool cancel=true){
         if(cancel)display.CancelGesture();
-        display.Current=index;var pages=profile.Pages();
-        pg=Math.Clamp(pageIndex,0,pages.Count-1);selected=pages[pg][0].Index;Sync();
+        display.Current=index;selected=0;Sync();
     }
-    Deck Clone()=>new Deck{Layout=[..data.Layout],Profiles=data.Profiles.Select(p=>new Profile{Rows=p.Rows,Columns=p.Columns,Tiles=p.Tiles.Select(k=>k with{}).ToArray()}).ToArray()};
-    void Change(Action edit,bool reload=true){
+    Deck Clone()=>new Deck{Layout=[..data.Layout],Profiles=data.Profiles.Select(p=>new Profile{Rows=p.Rows,Columns=p.Columns,Cells=[..p.Cells],Tiles=p.Tiles.Select(k=>k with{}).ToArray()}).ToArray()};
+    // Typing in one field is one undo step: keep the snapshot taken before the first keystroke.
+    object? typing;
+    (int Profile,int Tile) typed;
+    void Change(Action edit,bool reload=true,object? field=null){
         if(loading)return;
-        if(undo.Count>=80){var recent=undo.Take(60).Reverse().ToArray();undo.Clear();foreach(var item in recent)undo.Push(item);}
-        undo.Push(Clone());redo.Clear();edit();dirty=true;display.Editing=true;display.CancelGesture();Sync(reload);
+        bool merge=field!=null&&ReferenceEquals(field,typing)&&typed==(display.Current,selected)&&undo.Count>0;
+        if(!merge){
+            if(undo.Count>=80){var recent=undo.Take(60).Reverse().ToArray();undo.Clear();foreach(var item in recent)undo.Push(item);}
+            undo.Push(Clone());
+        }
+        typing=field;typed=(display.Current,selected);
+        redo.Clear();edit();dirty=true;display.Editing=true;display.CancelGesture();Sync(reload);
     }
     void Back(Stack<Deck> source,Stack<Deck> destination){
         if(!source.TryPop(out var snapshot))return;
+        typing=null;
         destination.Push(Clone());display.Data=snapshot;dirty=data.Encode()!=saved;display.Editing=true;display.CancelGesture();Sync();
     }
     void Sync(bool reload=true){
         loading=true;
         for(int i=0;i<3;i++){
             tabs[i].Accent=i==display.Current;tabs[i].Invalidate();
-            display.Pages[i]=Math.Min(display.Pages[i],data.Profiles[i].Pages().Count-1);
         }
-        var pages=profile.Pages();pg=pages.FindIndex(slots=>slots.Any(s=>s.Index==selected));
-        board.Slots=pages[pg];board.Model=profile;board.Selected=selected;board.Invalidate();
-        prev.Enabled=pg>0;next.Enabled=pg<pages.Count-1;page.Text=$"{pg+1}  /  {pages.Count}";
-        var cell=board.Slots.First(s=>s.Index==selected).Rect;
-        details.Text=$"{board.Slots.Count}칸    ·    선택한 버튼 {cell.Width} × {cell.Height} px";
-        number.Text=$"버튼 {selected+1:00}"+(key.Image!=""?"   ·   사용자 이미지":"");
+        board.Slots=profile.Slots();
+        selected=Math.Min(selected,board.Slots.Count-1);
+        board.Model=profile;board.Selected=selected;board.Invalidate();
+        int free=PanelLayout.FreeCount(data.Layout);
+        details.Text=$"{Deck.Names[display.Current]}  ·  버튼 {board.Slots.Count}칸    ·    홈 화면 최대 {Math.Min(free,board.Slots.Count)}개";
+        number.Text=(single?"버튼 설정":$"버튼 {selected+1:00}")+(key.Image!=""?"   ·   사용자 이미지":"");
         if(reload){
             cols.SelectedIndex=profile.Columns-2;rows.SelectedIndex=profile.Rows-2;
-            name.Text=key.Name;icons.SelectedIndex=key.Icon;span.SelectedIndex=key.Span;style.SelectedIndex=key.Style;
+            name.Text=key.Name;icons.SelectedIndex=key.Icon;style.SelectedIndex=key.Style;
             size.Value=key.Size;radius.Value=key.Radius;action.SelectedIndex=key.Action;
             target.ReadOnly=key.Action==3;target.Visible=key.Action!=0;
             target.PlaceholderText=key.Action switch{3=>"여기를 누르고 단축키 입력",2=>"https://",_=>"아래에서 선택하거나 경로 붙여넣기"};
@@ -281,12 +306,17 @@ partial class Editor:Form {
             winKey.Checked=key.Win;
             target.Text=key.Action==3?Actions.ShortcutText(key):
                 key.AppName!=""?key.AppName:key.Target;
+            browserButton.Visible=fetchIcon.Visible=key.Action==2;
+            browserButton.Text=(browsers.Find(b=>b.Path==key.Browser)?.Name??Path.GetFileNameWithoutExtension(key.Browser))+"  ▾";
             installed.Visible=browse.Visible=folder.Visible=key.Action==1;
             fill.Swatch=Art.C(key.Fill);ink.Swatch=Art.C(key.Ink);fill.Invalidate();ink.Invalidate();
         }
         paste.Enabled=copied!=null;undoButton.Enabled=undo.Count>0;redoButton.Enabled=redo.Count>0;
         status.Text=(connected?"Eyoyo 연결됨":"화면 미연결")+"   ·   "+(dirty?"저장 전":display.Editing?"편집 미리보기":"사용 중");
-        info.Text=Actions.Validate(key)??"여러 칸을 쓰면 밀려난 버튼은 다음 페이지에 남아요. 화면 가장자리에서는 크기가 줄어들어요.";
+        info.Text=Actions.Validate(key)??key.Action switch{
+            2=>"브라우저를 선택하고 아이콘 가져오기를 누르면 해당 사이트에서 아이콘을 불러와요.",
+            3=>"단축키는 터치를 마친 뒤 작업 중이던 창에 전달돼요.",
+            _=>""};
         run.Text=display.Editing?"사용 모드로 전환":"편집 모드로 전환";
         display.Window.Invalidate();loading=false;
     }
@@ -297,11 +327,18 @@ partial class Editor:Form {
     internal void ToggleMode(){
         if(!connected){Connect();if(!connected){MessageBox.Show(this,"1024×600 보조 화면을 연결해 주세요.");return;}}
         if(display.Editing){
-            for(int i=0;i<3;i++)for(int j=0;j<24;j++){
-                if(Actions.Validate(data.Profiles[i].Tiles[j]) is string error){
-                    display.Current=i;selected=j;Sync();MessageBox.Show(this,error,"동작 확인");return;
+            for(int i=0;i<3;i++){
+                var parts=PanelLayout.Compose(data.Layout,data.Profiles[i]);
+                for(int j=PanelLayout.Buttons;j<parts.Length;j++){
+                    if(!parts[j].Hidden&&Actions.Validate(parts[j].Interaction!) is string error){
+                        display.Current=i;selected=j-PanelLayout.Buttons;Sync();MessageBox.Show(this,error,"동작 확인");return;
+                    }
                 }
             }
+            foreach(var part in data.Layout)
+                if(!part.Hidden&&part.Interaction is Tile tile&&Actions.Validate(tile) is string problem){
+                    MessageBox.Show(this,problem,"화면 배치 · "+tile.Name);return;
+                }
             if(dirty&&!SaveChanges())return;
         }
         display.CancelGesture();display.Editing=!display.Editing;Sync();

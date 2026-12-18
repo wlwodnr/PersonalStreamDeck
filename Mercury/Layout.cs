@@ -1,6 +1,6 @@
 using System.Drawing.Drawing2D;
 
-record Part(Rectangle Area,string Fill="#222231",string Ink="#EDEDF3",string Accent="#BDA3FC",int Radius=16,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture=""){
+record Part(Rectangle Area,string Fill="#222231",string Ink="#EDEDF3",string Accent="#BDA3FC",int Radius=16,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture="",int Design=0,string Asset="",Tile? Interaction=null,string Caption=""){
     public int Font(int size)=>(int)Math.Round(size*FontPercent/100d);
     public Color Text=>Art.C(Ink);
     public Color Highlight=>Art.C(Accent);
@@ -8,47 +8,181 @@ record Part(Rectangle Area,string Fill="#222231",string Ink="#EDEDF3",string Acc
 }
 
 static class PanelLayout {
-    public const int Clock=0,Media=1,Volume=2,Cpu=3,Ram=5,Grid=6,Page=7,Profiles=8;
-    public static readonly string[] Names=["시계 · 날짜","미디어","음량","CPU","GPU","RAM","버튼 영역","페이지 이동","프로필 표시줄"];
-    public static readonly Part[] Defaults=[
+    public const int Clock=0,Media=1,Volume=2,Cpu=3,Ram=5,Reserved=6,Profiles=7,Frame=8,Calendar=12,Dial=13,Extra=14,Buttons=Extra+Cols*Rows;
+    public static readonly string[] Names=["시계 · 날짜","미디어","음량","CPU","GPU","RAM","","프로필 표시줄","프레임 1","프레임 2","프레임 3","프레임 4","달력","아날로그 시계",..Enumerable.Range(5,Buttons-Extra).Select(i=>$"프레임 {i}")];
+    public static bool Repeatable(int id)=>id is >=Frame and <Calendar or >=Extra and <Buttons;
+    public static int Allocate(Part[] parts,int template){
+        if(!Repeatable(template))return template;
+        for(int i=template;i<Buttons;i++)if(Repeatable(i)&&parts[i].Hidden)return i;
+        return -1;
+    }
+    public static Part Create(int template,int id)=>template==Extra
+        ?Defaults[id] with{Interaction=new Tile{Name="새 버튼",Icon=31,Action=1}}
+        :Defaults[id];
+    public static bool Optional(int id)=>id is >=0 and <=Ram or >=Frame and <Buttons;
+    public static readonly int[] Gallery=[0,1,2,3,4,5,Calendar,Dial,Frame,Extra];
+    public static readonly Part[] Templates=[
         new(new(16,16,320,262),"#34264E","#FFFFFF",Radius:18),
         new(new(16,278,320,150),"#2C283F",Accent:"#685997",Radius:18),
         new(new(16,428,320,58),"#2C283F",Radius:18),
         new(new(348,16,220,120)),new(new(568,16,220,120),Accent:"#72D6C1"),new(new(788,16,220,120),Accent:"#8EAEFF"),
-        new(new(348,148,660,368)),new(new(16,500,320,84),Accent:"#C3C3CC"),
-        new(new(348,528,660,56),Ink:"#FFFFFF",Accent:"#5266EB",Radius:28)
+        new(new(16,500,320,84),Accent:"#C3C3CC",Hidden:true),
+        new(new(348,528,660,56),Ink:"#FFFFFF",Accent:"#5266EB",Radius:28),
+        new(new(0,0,W,H),Hidden:true),new(new(0,0,W,H),Hidden:true),
+        new(new(0,0,W,H),Hidden:true),new(new(0,0,W,H),Hidden:true),
+        new(new(0,0,2*W,2*H),"#302438",Accent:"#FF9DAD",Hidden:true),
+        new(new(0,0,2*W,2*H),"#1D3035",Accent:"#83E3C8",Hidden:true),
+        ..Enumerable.Repeat(new Part(new(0,0,W,H),Hidden:true),Buttons-Extra)
     ];
-    public static readonly Size[] Min=[new(160,106),new(200,108),new(208,48),new(96,90),new(96,90),new(96,90),new(462,258),new(188,52),new(258,44)];
+    public const int Cols=9,Rows=6,W=110,H=96,Left=17,Top=12;
+    public static Rectangle Cells(int x,int y,int w,int h)=>new(Left+x*W,Top+y*H,w*W,h*H);
+    public static string Span(Rectangle r)=>$"{r.Width/W} × {r.Height/H}";
+    static readonly Rectangle[] Initial=[
+        Cells(0,0,3,2),Cells(0,2,3,2),Cells(0,4,3,1),
+        Cells(3,0,2,1),Cells(5,0,2,1),Cells(7,0,2,1),
+        Cells(0,5,3,1),Cells(3,5,6,1),Cells(3,4,1,1),Cells(4,4,1,1),Cells(5,4,1,1),Cells(6,4,1,1),Cells(7,3,2,2),Cells(7,3,2,2),..Enumerable.Repeat(Cells(3,4,1,1),Buttons-Extra)];
+    public static readonly Part[] Defaults=Templates.Select((p,i)=>p with{Area=Initial[i]}).ToArray();
+    public static readonly Size[] Min=[new(W,H),new(2*W,H),new(2*W,H),new(W,H),new(W,H),new(W,H),new(2*W,H),new(3*W,H),new(W,H),new(W,H),new(W,H),new(W,H),new(W,H),new(W,H),..Enumerable.Repeat(new Size(W,H),Buttons-Extra)];
+    public static void Guides(Graphics g){
+        using var line=new Pen(Color.FromArgb(65,Art.Soft),1);
+        for(int y=0;y<Rows;y++)for(int x=0;x<Cols;x++)
+            g.DrawRectangle(line,Rectangle.Inflate(Cells(x,y,1,1),-4,-4));
+    }
+    // Convert older pixel layouts without modifying the stored file.
+    public static Part[] Align(Part[] parts){
+        if(parts.Length==9)parts=[..parts.Take(6),..parts.Skip(7)];
+        if(parts.Length<Buttons)parts=[..parts,..Defaults[parts.Length..]];
+        parts[Reserved]=Defaults[Reserved];
+        if(Error(parts)==null)return parts;
+        var next=parts.Select((p,i)=>{
+            var r=p.Area;
+            if(r==Templates[i].Area)return p with{Area=Initial[i]};
+            int w=Math.Clamp(Round(r.Width,W),Min[i].Width/W,Cols);
+            int h=Math.Clamp(Round(r.Height,H),Min[i].Height/H,Rows);
+            return p with{Area=Cells(Math.Clamp(Round(r.X-Left,W),0,Cols-w),Math.Clamp(Round(r.Y-Top,H),0,Rows-h),w,h)};
+        }).ToArray();
+        if(Error(next)==null)return next;
+        return parts.Select((p,i)=>p with{Area=Initial[i]}).ToArray();
+    }
     public static string? Error(Part[] parts){
-        if(parts.Length!=Defaults.Length)return "구성 요소 수가 맞지 않아요.";
+        if(parts.Length!=Buttons&&parts.Length!=Buttons+24)return "구성 요소 수가 맞지 않아요.";
         for(int i=0;i<parts.Length;i++){
             var p=parts[i];
-            if(p==null||p.FontPercent is <75 or >115||p.Picture==null||p.Radius is <0 or >48||i>=Grid&&p.Hidden||
+            if(i>=Extra&&p is {Hidden:true})continue;
+            if(p==null||p.Design is <0 or >2||p.Asset==null||p.FontPercent is <75 or >115||p.Picture==null||p.Radius is <0 or >48||i==Reserved&&!p.Hidden||i==Profiles&&p.Hidden||
                 new[]{p.Fill,p.Ink,p.Accent}.Any(s=>s==null||s.Length!=7||s[0]!='#'||!s.Skip(1).All(Uri.IsHexDigit)))return "위젯 설정을 확인하세요.";
             var r=p.Area;
-            if(r.X is <0 or >1024||r.Y is <0 or >600||r.Width<Min[i].Width||r.Height<Min[i].Height||
-                r.Width>1024-r.X||r.Height>600-r.Y)return Names[i]+" 영역이 화면을 벗어났어요.";
+            if(i<Buttons&&p.Interaction!=null&&(!Repeatable(i)||!p.Interaction.Valid))return "버튼 설정을 확인하세요.";
+            if(Repeatable(i)&&(r.Width>3*W||r.Height>3*H))return "프레임은 3 × 3까지 지원해요.";
+            if(i>=Buttons&&r.IsEmpty)return "버튼을 놓을 빈칸이 부족해요.";
+            if((i>=Buttons||p.Interaction!=null)&&r.Size!=new Size(W,H))return "버튼은 한 칸만 사용해요.";
+            if((r.X-Left)%W!=0||(r.Y-Top)%H!=0||r.Width%W!=0||r.Height%H!=0||r.X is <0 or >1024||r.Y is <0 or >600||i<Buttons&&(r.Width<Min[i].Width||r.Height<Min[i].Height)||
+                r.Width>1024-r.X||r.Height>600-r.Y)return Label(i)+" 영역이 화면을 벗어났어요.";
             if(p.Hidden)continue;
             for(int j=0;j<i;j++)if(!parts[j].Hidden&&r.IntersectsWith(parts[j].Area))
-                return $"{Names[j]} · {Names[i]} 영역이 겹쳐요.";
+                return $"{Label(j)} · {Label(i)} 영역이 겹쳐요.";
         }
+        if(FreeCount(parts)==0)return "버튼을 놓을 공간이 없어요.";
         return null;
     }
-    public const int Step=8;
-    public static int Snap(int n)=>Step*(int)Math.Round(n/(double)Step,MidpointRounding.AwayFromZero);
+    public static string Label(int i)=>i<Buttons?Names[i]:$"버튼 {i-Buttons+1}";
+    static readonly Rectangle[] Slots=Enumerable.Range(0,Cols*Rows).Select(n=>Cells(n%Cols,n/Cols,1,1)).ToArray();
+    public static int FreeCount(Part[] parts){
+        int count=Cols*Rows;
+        for(int i=0;i<Buttons;i++)if(!parts[i].Hidden)count-=parts[i].Area.Width/W*(parts[i].Area.Height/H);
+        return count;
+    }
+    public static Part[] Compose(Part[] widgets,Profile profile){
+        Part[] result=new Part[Buttons+profile.Tiles.Length];
+        Array.Copy(widgets,result,Buttons);
+        for(int n=0;n<profile.Tiles.Length;n++){
+            int cell=profile.Cells[n];
+            result[Buttons+n]=new(cell<0?Rectangle.Empty:Slots[cell],Interaction:profile.Tiles[n]);
+        }
+        FitButtons(result,profile);
+        return result;
+    }
+    public static void FitButtons(Part[] parts,Profile profile){
+        int available=FreeCount(parts);
+        for(int n=0;n<profile.Tiles.Length;n++){
+            int index=Buttons+n;
+            var part=parts[index];
+            bool hidden=n>=profile.Columns*profile.Rows||part.Interaction!.Empty||available<=0;
+            if(!hidden)available--;
+            if(part.Hidden!=hidden)parts[index]=part with{Hidden=hidden};
+        }
+        Reflow(parts);
+    }
+    public static void Reflow(Part[] parts){
+        if(parts.Length==Buttons)return;
+        Span<bool> taken=stackalloc bool[Cols*Rows];
+        taken.Clear();
+        for(int n=0;n<Slots.Length;n++)
+            for(int j=0;j<Buttons;j++)
+                if(!parts[j].Hidden&&parts[j].Area.IntersectsWith(Slots[n])){taken[n]=true;break;}
+        for(int i=Buttons;i<parts.Length;i++){
+            if(parts[i].Hidden)continue;
+            int index=Array.IndexOf(Slots,parts[i].Area);
+            if(index>=0&&!taken[index])taken[index]=true;
+            else parts[i]=parts[i] with{Area=Rectangle.Empty};
+        }
+        for(int i=Buttons;i<parts.Length;i++){
+            if(parts[i].Hidden||!parts[i].Area.IsEmpty)continue;
+            int index=taken.IndexOf(false);
+            if(index<0)return;
+            parts[i]=parts[i] with{Area=Slots[index]};taken[index]=true;
+        }
+    }
+    public static void Store(Deck data,int profile,Part[] parts){
+        foreach(var p in data.Profiles){
+            if(p==data.Profiles[profile])continue;
+            var prior=Compose(data.Layout,p);
+            Array.Copy(parts,prior,Buttons);
+            FitButtons(prior,p);
+            for(int i=Buttons;i<prior.Length;i++)
+                if(!prior[i].Hidden)p.Cells[i-Buttons]=Array.IndexOf(Slots,prior[i].Area);
+        }
+        data.Layout=parts[..Buttons];
+        for(int i=Buttons;i<parts.Length;i++)
+            {
+                if(!parts[i].Hidden)data.Profiles[profile].Cells[i-Buttons]=Array.IndexOf(Slots,parts[i].Area);
+                if(parts[i].Interaction is Tile tile)data.Profiles[profile].Tiles[i-Buttons]=tile;
+            }
+    }
+    static int Round(int n,int unit)=>(int)Math.Round((double)n/unit,MidpointRounding.AwayFromZero);
+    public static Part[] Drag(Part[] start,int i,Point origin,Point p,bool scale){
+        int dx=Round(p.X-origin.X,W)*W,dy=Round(p.Y-origin.Y,H)*H;
+        var r=start[i].Area;
+        Part[] next=[..start];
+        int target=Hit(start,p);
+        if(scale&&i<Buttons&&start[i].Interaction==null){
+            r.Width=Math.Clamp(r.Width+dx,PanelLayout.Min[i].Width,Math.Min(Repeatable(i)?3*W:1024,1024-Left-r.X));
+            r.Height=Math.Clamp(r.Height+dy,PanelLayout.Min[i].Height,Math.Min(Repeatable(i)?3*H:600,600-Top-r.Y));
+        }else if(target>=0&&target!=i&&start[target].Area.Size==r.Size){
+            next[target]=start[target] with{Area=r};r=start[target].Area;
+        }else{
+            r.X=Math.Clamp(r.X+dx,Left,1024-Left-r.Width);
+            r.Y=Math.Clamp(r.Y+dy,Top,600-Top-r.Height);
+        }
+        next[i]=start[i] with{Area=r};
+        if(i<Buttons)Reflow(next);
+        return next;
+    }
     public static Rectangle? FreeArea(Part[] parts,int id){
         bool Free(Rectangle r){
-            for(int i=0;i<parts.Length;i++)
+            for(int i=0;i<Buttons;i++)
                 if(i!=id&&!parts[i].Hidden&&parts[i].Area.IntersectsWith(r))return false;
             return true;
         }
         var original=parts[id].Area;
-        if(Free(original))return original;
+        bool Vacant(Rectangle r)=>!parts.Skip(Buttons).Any(b=>!b.Hidden&&b.Area.IntersectsWith(r));
+        if(Free(original)&&Vacant(original))return original;
+        foreach(bool avoidButtons in new[]{true,false})
         foreach(var size in new[]{original.Size,Min[id]}){
-            for(int y=0;y<=600-size.Height;y+=Step)
-                for(int x=0;x<=1024-size.Width;x+=Step){
+            for(int y=Top;y<=600-size.Height;y+=H)
+                for(int x=Left;x<=1024-size.Width;x+=W){
                     var r=new Rectangle(x,y,size.Width,size.Height);
-                    if(Free(r))return r;
+                    if(Free(r)&&(!avoidButtons||Vacant(r)))return r;
                 }
         }
         return null;
@@ -56,17 +190,15 @@ static class PanelLayout {
     public static int Hit(Part[] parts,Point p)=>Array.FindLastIndex(parts,b=>!b.Hidden&&b.Area.Contains(p));
     // Drawing and touch both use the original 1024 x 600 coordinate space.
     public static Point Map(Part[] parts,int id,Point p){
-        var r=parts[id].Area;var d=Defaults[id].Area;
-        return new(d.X+(p.X-r.X)*d.Width/r.Width,d.Y+(p.Y-r.Y)*d.Height/r.Height);
+        var r=Rectangle.Inflate(parts[id].Area,-5,-5);var d=Templates[id].Area;
+        return new(d.X+Math.Clamp((p.X-r.X)*d.Width/r.Width,0,d.Width-1),d.Y+Math.Clamp((p.Y-r.Y)*d.Height/r.Height,0,d.Height-1));
     }
     public static void Draw(Graphics g,int id,Part part,Action paint){
         if(part.Hidden)return;
         var state=g.Save();
-        var r=part.Area;var d=Defaults[id].Area;
+        var r=Rectangle.Inflate(part.Area,-5,-5);
         g.IntersectClip(r);
         g.TranslateTransform(r.X,r.Y);
-        g.ScaleTransform((float)r.Width/d.Width,(float)r.Height/d.Height);
-        g.TranslateTransform(-d.X,-d.Y);
         paint();
         g.Restore(state);
     }

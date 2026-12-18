@@ -1,10 +1,10 @@
 using System.Drawing.Drawing2D;
 using System.Globalization;
 
-sealed class Widgets:IDisposable {
+sealed partial class Widgets:IDisposable {
     public static readonly Rectangle VolumeBar=new(72,428,190,54);
     public static readonly Rectangle Mute=new(22,428,50,54);
-    public static readonly Rectangle Transport=new(32,359,288,62);
+    public static readonly Rectangle Transport=new(16,353,320,75);
     public static int VolumeAt(int x)=>Math.Clamp((int)Math.Round((x-83)*100d/168),0,100);
     static readonly string[] Names=["CPU","GPU","RAM"];
     static readonly CultureInfo Korean=CultureInfo.GetCultureInfo("ko-KR");
@@ -32,6 +32,7 @@ sealed class Widgets:IDisposable {
         g.FillRectangle(veil,0,77,320,90);
         using var fade=new LinearGradientBrush(new Rectangle(0,185,320,78),Color.Transparent,Art.C("#251f39"),90f);
         g.FillRectangle(fade,0,186,320,77);
+        animation.Tick+=(_,_)=>Animate();
         tick.Tick+=(_,_)=>Refresh();
     }
     public void Start(){tick.Start();Refresh();}
@@ -56,6 +57,25 @@ sealed class Widgets:IDisposable {
         if(history.Count>60)history.Dequeue();
     }
     internal int? ReadVolume()=>audio.Refresh()?audio.Percent:null;
+    // The clock repaints every second. Render the cropped, rounded and shaded photo once per size.
+    (Bitmap Source,int W,int H,int Radius,Bitmap Face)? face;
+    Bitmap ClockFace(Bitmap image,int w,int h,int radius){
+        if(face is {} f&&ReferenceEquals(f.Source,image)&&f.W==w&&f.H==h&&f.Radius==radius)return f.Face;
+        face?.Face.Dispose();
+        var bmp=new Bitmap(Math.Max(1,w),Math.Max(1,h));
+        using(var g=Graphics.FromImage(bmp)){
+            Art.Quality(g);
+            using var brush=new TextureBrush(image);
+            float zoom=Math.Max((float)w/image.Width,(float)h/image.Height);
+            brush.TranslateTransform((w-image.Width*zoom)/2,(h-image.Height*zoom)/2);
+            brush.ScaleTransform(zoom,zoom);
+            using var path=Art.Shape(new Rectangle(0,0,w,h),radius);
+            g.FillPath(brush,path);
+            using var shade=new SolidBrush(Color.FromArgb(52,10,8,25));g.FillPath(shade,path);
+        }
+        face=(image,w,h,radius,bmp);
+        return bmp;
+    }
     public bool Volume(int? value){
         bool ok=audio.Adjust(value);
         window.Invalidate();return ok;
@@ -67,75 +87,116 @@ sealed class Widgets:IDisposable {
     }
     public void Paint(Graphics g,int id,Part part){
         var ink=part.Text;
+        int w=part.Area.Width-10,h=part.Area.Height-10;
+        var box=new Rectangle(0,0,w,h);
+        if(PanelLayout.Repeatable(id)){DrawPhoto(g,id,part,box);return;}
+        if(id==PanelLayout.Clock&&!part.Plain&&part.Design==0){
+            var image=background;
+            if(part.Picture!=""){
+                try{image=Art.DecodeImage(part.Picture);}
+                catch(Exception ex) when(ex is FormatException or ArgumentException){image=background;}
+            }
+            g.DrawImage(ClockFace(image,w,h,part.Radius),0,0,w,h);
+        }else if(id<PanelLayout.Cpu||!part.Plain||Details==id-PanelLayout.Cpu)
+            Art.Box(g,box,part.Radius,part.Background,id>=PanelLayout.Cpu&&Details==id-PanelLayout.Cpu?part.Highlight:null);
+        if(id==PanelLayout.Dial){Dial(g,part,w,h,DateTime.Now);return;}
+        if(id==PanelLayout.Calendar){Calendar(g,part,w,h,DateTime.Now);return;}
         if(id>=PanelLayout.Cpu){
             int i=id-PanelLayout.Cpu;
-            int x=458+220*i;
-            if(!part.Plain||Details==i)
-                Art.Box(g,Rectangle.Inflate(PanelLayout.Defaults[id].Area,-4,0),part.Radius,part.Background,Details==i?part.Highlight:null);
-            var r=part.Area;
-            bool wide=r.Width>=1.6*r.Height&&!part.Plain;
+            if(part.Design!=0){
+                int y=h/2;
+                var valText=current.At(i) is int percent?$"{percent}%":"—";
+                Art.Text(g,Names[i],new(0,y-39,w/2,36),part.Font(w<130?14:19),ink,"Segoe UI");
+                Art.Text(g,valText,new(w/2,y-39,w/2,36),part.Font(w<130?16:23),part.Highlight,"Segoe UI Semibold");
+                if(part.Design==1){
+                    int n=w<130?10:20;
+                    for(int k=0;k<n;k++)Art.Box(g,new(10+k*(w-20)/n,y+7,(w-20)/n-2,20),3,k*100<(current.At(i)??0)*n?part.Highlight:Art.C("#454159"));
+                }else{
+                    using var stroke=new Pen(part.Highlight,2);
+                    using var baseLine=new Pen(Color.FromArgb(100,part.Highlight));
+                    g.DrawLine(baseLine,10,y+31,w-10,y+31);
+                    PointF? prev=null;int n=60-history.Count;
+                    foreach(var sample in history){
+                        var point=new PointF(10+(w-20)*n++/59f,y+31-(sample.At(i)??0)*.29f);
+                        if(prev.HasValue)g.DrawLine(stroke,prev.Value,point);prev=point;
+                    }
+                }
+                return;
+            }
+            bool wide=w>=1.6*h&&!part.Plain;
             if(wide){
                 string detail=i switch{
                     0=>$"{Environment.ProcessorCount} 스레드",
                     1=>current.Temp is uint t?$"{t} °C":"그래픽",
                     _=>current.Total>0?$"{current.Used/1073741824d:0.0} GB":"메모리"
                 };
-                Art.Text(g,Names[i],new(x-4,39,106,36),part.Font(23),ink,"Segoe UI Semibold");
-                Art.Text(g,detail,new(x-4,73,106,28),part.Font(15),part.Highlight);
-                x-=52;
+                Art.Text(g,Names[i],new(w/2,h/2-32,w/2-8,36),part.Font(21),ink,"Segoe UI Semibold");
+                Art.Text(g,detail,new(w/2,h/2+3,w/2-8,28),part.Font(14),part.Highlight);
             }
-            float scale=Math.Min(r.Width/120f,r.Height/120f)*(wide?.78f:.92f);
-            g.TranslateTransform(x,76);
-            g.ScaleTransform(scale*220/r.Width,scale*120/r.Height);
-            g.TranslateTransform(-x,-76);
-            using var pen=new Pen(Art.C("#383449"),6){StartCap=LineCap.Round,EndCap=LineCap.Round};
-            var ring=new Rectangle(x-49,27,98,98);
+            float scale=Math.Min(wide?w/2:w,h)/120f;
+            g.TranslateTransform(wide?w/4:w/2,h/2);g.ScaleTransform(scale,scale);
+            using var pen=new Pen(Art.C("#403B52"),6){StartCap=LineCap.Round,EndCap=LineCap.Round};
+            var ring=new Rectangle(-49,-49,98,98);
             g.DrawEllipse(pen,ring);
             int? val=current.At(i);
             if(val>0){pen.Color=part.Highlight;g.DrawArc(pen,ring,-90f,Math.Min(val.Value,100)*3.6f);}
-            if(!wide)Art.Text(g,Names[i],new(x-48,44,96,28),part.Font(16),ink,"Segoe UI");
-            Art.Text(g,val==null?"—":$"{val}%",new(x-48,wide?55:68,96,42),part.Font(wide?29:25),ink,"Segoe UI");
-            return;
-        }
-        var box=PanelLayout.Defaults[id].Area;
-        if(id==0)box.Height-=6;
-        if(id==1)box.Height-=7;
-        if(id==0&&!part.Plain){
-            var image=background;
-            if(part.Picture!=""){
-                try{image=Art.DecodeImage(part.Picture);}
-                catch(Exception ex) when(ex is FormatException or ArgumentException){image=background;}
-            }
-            using var brush=new TextureBrush(image);
-            brush.TranslateTransform(16,16);
-            using var path=Art.Shape(box,part.Radius);
-            g.FillPath(brush,path);
-        }else Art.Box(g,box,part.Radius,part.Background);
-        g.TranslateTransform(16,16);
-        if(id==0){
+            if(!wide)Art.Text(g,Names[i],new(-48,-32,96,28),part.Font(17),ink,"Segoe UI");
+            Art.Text(g,val==null?"—":$"{val}%",new(-48,wide?-21:-8,96,42),part.Font(wide?29:25),ink,"Segoe UI");
+        }else if(id==PanelLayout.Clock){
             var now=DateTime.Now;
-            Art.Text(g,now.ToString("M월 d일 dddd",Korean),new(0,10,320,30),part.Font(17),ink);
-            Art.Text(g,now.ToString("HH:mm"),new(0,31,320,83),part.Font(66),ink,"Segoe UI Light");
-        }else if(id==1){
-            if(player.Cover!=null)g.DrawImage(player.Cover,new Rectangle(24,275,58,58));
-            else{
-                Art.Box(g,new(24,275,58,58),12,Art.C("#504272"));
-                Art.Text(g,"\uE8D6",new(24,275,58,58),26,ink,"Segoe MDL2 Assets");
+            int size=Math.Min(part.Font(60),Math.Min(w/3,h/2));
+            if(part.Design==1){
+                for(int k=0;k<2;k++){
+                    var tile=new Rectangle(4+k*w/2,h/2-size/2-7,w/2-8,size+14);
+                    Art.Box(g,tile,10,Color.FromArgb(34,255,255,255));
+                    Art.Text(g,now.ToString(k==0?"HH":"mm"),tile,(int)(size*.78f),k==0?ink:part.Highlight,"Segoe UI Semibold");
+                    using var seam=new Pen(part.Background,2);g.DrawLine(seam,tile.Left,h/2,tile.Right,h/2);
+                }
+                return;
             }
-            Art.Text(g,player.Title,new(88,player.Artist==""?284:273,213,38),part.Font(18),ink);
-            if(player.Artist!="")Art.Text(g,player.Artist,new(88,306,213,26),part.Font(14),ink);
-            Art.Box(g,new(133,347,54,54),27,part.Highlight);
+            if(part.Design==2){
+                Art.Text(g,now.ToString("HH:mm"),new(0,h/2-size/2-17,w,size+12),Math.Min(size,w/4),part.Highlight,"Consolas");
+                Art.Box(g,new(12,h/2+size/2+3,w-24,4),2,Art.Panel);
+                Art.Box(g,new(12,h/2+size/2+3,(w-24)*(now.Second+1)/60,4),2,part.Highlight);return;
+            }
+            int top=Math.Max(0,(h-size-32)/4);
+            Art.Text(g,now.ToString(w<160?"M.d ddd":"M월 d일 dddd",Korean),new(0,top,w,24),part.Font(w<160?12:16),ink);
+            Art.Text(g,now.ToString("HH:mm"),new(0,top+19,w,size+14),size,ink,"Segoe UI Light");
+        }else if(id==PanelLayout.Media){
+            bool compact=h<100;
+            int y=h*72/100,radius=compact?19:28;
+            if(!compact&&part.Design!=2){
+                var cover=new Rectangle(14,h/4-28,56,56);
+                if(part.Design==1){
+                    Art.Box(g,cover,28,Art.Night,part.Highlight);Art.Box(g,Rectangle.Inflate(cover,-18,-18),10,part.Highlight);
+                }else if(player.Cover!=null)g.DrawImage(player.Cover,cover);
+                else{
+                    Art.Box(g,cover,12,Art.C("#504272"));
+                    Art.Text(g,"\uE8D6",cover,26,ink,"Segoe MDL2 Assets");
+                }
+                if(player.Artist!="")Art.Text(g,player.Artist,new(75,h/4,w-80,28),part.Font(14),Art.Soft);
+            }
+            var title=compact?new Rectangle(6,0,w-12,34):new Rectangle(75,h/4-(player.Artist==""?18:32),w-80,36);
+            if(!compact&&part.Design==2)title=new(6,h/4-16,w-12,36);
+            Art.Text(g,player.Title,title,part.Font(compact?14:18),ink);
+            Art.Box(g,new(w/2-radius,y-radius,2*radius,2*radius),radius,part.Highlight);
             for(int i=0;i<3;i++)Art.Text(g,i switch{0=>"\uE892",1=>player.Playing?"\uE769":"\uE768",_=>"\uE893"},
-                new(16+96*i,343,96,62),24,ink,"Segoe MDL2 Assets");
+                new(w*i/3,y-22,w/3,44),compact?18:24,ink,"Segoe MDL2 Assets");
         }else{
             int volume=audio.Percent??0;
             Color accent=audio.Muted?ink:part.Highlight;
-            Art.Text(g,audio.Muted?"\uE74F":"\uE767",new(6,411,50,56),23,accent,"Segoe MDL2 Assets");
-            Art.Box(g,new(67,435,168,8),4,Art.C("#635b79"));
-            int length=(int)Math.Round(1.68*volume);
-            if(length>0)Art.Box(g,new(67,435,length,8),4,accent);
-            if(audio.Percent!=null)Art.Box(g,new(58+length,430,18,18),9,ink);
-            Art.Text(g,audio.Percent==null?"—":$"{volume}%",new(243,414,66,48),part.Font(17),ink);
+            int x=w*67/320,bar=w*168/320;
+            Art.Text(g,audio.Muted?"\uE74F":"\uE767",new(0,0,w/5,h),22,accent,"Segoe MDL2 Assets");
+            Art.Box(g,new(x,h/2-4,bar,8),4,Art.C("#635b79"));
+            int length=(int)Math.Round(bar*volume/100d);
+            if(part.Design==1){
+                for(int k=0;k<20;k++)Art.Box(g,new(x+k*bar/20,h/2-11,bar/20-1,22),2,k*5<volume?accent:Art.Night);
+            }else if(part.Design==2&&length>0){
+                using var gradient=new LinearGradientBrush(new Rectangle(x,h/2-5,bar,10),Art.Blue,accent,0f);
+                g.FillRectangle(gradient,x,h/2-5,length,10);
+            }else if(length>0)Art.Box(g,new(x,h/2-4,length,8),4,accent);
+            if(audio.Percent!=null)Art.Box(g,new(x+length-9,h/2-9,18,18),9,ink);
+            Art.Text(g,audio.Percent==null?"—":$"{volume}%",new(w*3/4,0,w/4,h),part.Font(w<250?14:17),ink);
         }
     }
     public void PaintDetails(Graphics g,Color highlight){
@@ -167,7 +228,8 @@ sealed class Widgets:IDisposable {
         Art.Text(g,text==""?"측정값 없음":text,new(355,442,646,56),19,Art.Ink);
     }
     public void Dispose(){
-        closed=true;tick.Dispose();player.Dispose();audio.Dispose();background.Dispose();
+        animation.Dispose();foreach(var photo in photos.Values)photo.Image?.Dispose();
+        closed=true;tick.Dispose();player.Dispose();audio.Dispose();background.Dispose();face?.Face.Dispose();face=null;
         if(!busy)telemetry.Dispose();
     }
 }

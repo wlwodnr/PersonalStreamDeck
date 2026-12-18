@@ -1,0 +1,169 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Security.Cryptography;
+
+sealed class FrameArt:IDisposable {
+    static string Folder=>Path.Combine(Deck.Folder,"Frames");
+    readonly MemoryStream bytes;
+    readonly Image image;
+    readonly long[] ends;
+    readonly long start=Environment.TickCount64;
+    int frame;
+    internal bool Animated=>ends.Length>1;
+    internal int Index=>frame;
+    FrameArt(byte[] data){
+        bytes=new MemoryStream(data,false);
+        image=Image.FromStream(bytes);
+        try{
+            int count=image.FrameDimensionsList.Contains(FrameDimension.Time.Guid)?image.GetFrameCount(FrameDimension.Time):1;
+            if((long)image.Width*image.Height>32000000||count>3000)throw new InvalidDataException("이미지 크기나 프레임 수가 너무 커요.");
+            ends=new long[count];
+            byte[]? times=count>1&&image.PropertyIdList.Contains(0x5100)?image.GetPropertyItem(0x5100)?.Value:null;
+            for(int i=0;i<count;i++){
+                long delay=times!=null&&times.Length>=4*(i+1)?BitConverter.ToUInt32(times,4*i)*10L:100;
+                ends[i]=(i==0?0:ends[i-1])+(delay<20?100:delay);
+            }
+        }catch{image.Dispose();bytes.Dispose();throw;}
+    }
+    static byte[] Read(string file){
+        if(new FileInfo(file).Length>32*1024*1024)throw new InvalidDataException("32 MB 이하의 이미지를 선택하세요.");
+        return File.ReadAllBytes(file);
+    }
+    public static string Import(string file){
+        var data=Read(file);
+        if(PictureLoader.IsAvif(file)||PictureLoader.IsAvif(data))data=PictureLoader.FramePng(data);
+        using var test=new FrameArt(data);
+        string name=Convert.ToHexString(SHA256.HashData(data))+(test.Animated?".gif":".img");
+        Directory.CreateDirectory(Folder);
+        string path=Path.Combine(Folder,name);
+        if(!File.Exists(path))File.WriteAllBytes(path,data);
+        return name;
+    }
+    public static FrameArt Open(string name){
+        if(name.Length!=68||!name[..64].All(Uri.IsHexDigit)||name[64..] is not (".gif" or ".img"))throw new InvalidDataException();
+        return new FrameArt(Read(Path.Combine(Folder,name)));
+    }
+    internal bool Advance(long elapsed){
+        if(!Animated)return false;
+        var t=elapsed%ends[^1];
+        int next=Array.BinarySearch(ends,t);
+        next=next<0?~next:next+1;
+        if(frame==next)return false;
+        image.SelectActiveFrame(FrameDimension.Time,next);
+        frame=next;return true;
+    }
+    public bool Tick()=>Advance(Environment.TickCount64-start);
+    // A still photo is resampled once per size and style. GIF frames change, so they are drawn directly.
+    Bitmap? still;
+    (Size,Part)? stillKey;
+    public void Draw(Graphics g,Rectangle box,Part part){
+        if(Animated||box.Width<1||box.Height<1){DrawImage(g,box,part,image);return;}
+        var key=(box.Size,part with{Area=Rectangle.Empty,Caption=""});
+        if(still==null||stillKey!=key){
+            still?.Dispose();
+            still=new Bitmap(box.Width,box.Height);
+            using(var s=Graphics.FromImage(still)){Art.Quality(s);DrawImage(s,new Rectangle(Point.Empty,box.Size),part,image);}
+            stillKey=key;
+        }
+        g.DrawImage(still,box.X,box.Y,box.Width,box.Height);
+    }
+    internal static void DrawImage(Graphics g,Rectangle box,Part part,Image image){
+        Art.Box(g,box,part.Radius,part.Background);
+        int pad=part.Design==2?Math.Max(5,Math.Min(box.Width,box.Height)/16):0;
+        var area=Rectangle.Inflate(box,-pad,-pad);
+        using var mask=Art.Shape(area,Math.Max(0,part.Radius-pad));
+        var state=g.Save();g.SetClip(mask,CombineMode.Intersect);
+        float x=(float)area.Width/image.Width,y=(float)area.Height/image.Height;
+        float scale=part.Design==1?Math.Min(x,y):Math.Max(x,y);
+        float w=image.Width*scale,h=image.Height*scale;
+        g.DrawImage(image,(box.Width-w)/2,(box.Height-h)/2,w,h);
+        g.Restore(state);
+        if(pad>0){using var pen=new Pen(part.Highlight,2);g.DrawPath(pen,mask);}
+    }
+    public void Dispose(){still?.Dispose();image.Dispose();bytes.Dispose();}
+}
+
+sealed partial class Widgets {
+    readonly Dictionary<int,(string Asset,FrameArt? Image)> photos=new();
+    readonly System.Windows.Forms.Timer animation=new(){Interval=32};
+    internal event Action? FrameChanged;
+    void Animate(){
+        bool changed=false;
+        foreach(var photo in photos.Values)if(photo.Image?.Tick()==true)changed=true;
+        if(changed){window.Invalidate();FrameChanged?.Invoke();}
+    }
+    internal void TrimFrames(Part[] parts,bool preview){
+        foreach(var i in photos.Keys.ToArray())if(!preview&&parts[i].Hidden||photos[i].Asset!=parts[i].Asset){
+            photos[i].Image?.Dispose();photos.Remove(i);
+        }
+        if(!photos.Values.Any(p=>p.Image?.Animated==true))animation.Stop();
+    }
+    void DrawPhoto(Graphics g,int id,Part part,Rectangle box){
+        if(!photos.TryGetValue(id,out var entry)||entry.Asset!=part.Asset){
+            entry.Image?.Dispose();
+            FrameArt? art=null;
+            if(part.Asset!="")try{art=FrameArt.Open(part.Asset);}catch(Exception){}
+            photos[id]=entry=(part.Asset,art);
+            if(art?.Animated==true)animation.Start();
+        }
+        if(part.Asset==""){FrameArt.DrawImage(g,box,part,background);return;}
+        if(entry.Image!=null){entry.Image.Draw(g,box,part);return;}
+        Art.Box(g,box,part.Radius,part.Background);
+        Art.Text(g,"\uE91B",new(0,box.Height/2-33,box.Width,36),26,part.Highlight,"Segoe MDL2 Assets");
+        Art.Text(g,"파일 확인",new(0,box.Height/2+4,box.Width,28),14,part.Text);
+    }
+    internal static string[] Styles(int id)=>id switch{
+        PanelLayout.Clock=>["풍경 시계","플립 시계","네온 시계"],
+        PanelLayout.Calendar=>["월간 달력","오늘 날짜","이번 주"],
+        PanelLayout.Dial=>["클래식","미니멀","숫자판"],
+        PanelLayout.Media=>["앨범","레코드","미니멀"],
+        PanelLayout.Volume=>["슬라이더","눈금","그라데이션"],
+        _ when PanelLayout.Repeatable(id)=>["채우기","맞추기","액자"],
+        _=>["링","막대","그래프"]
+    };
+    static void Dial(Graphics g,Part part,int w,int h,DateTime now){
+        var state=g.Save();g.TranslateTransform(w/2f,h/2f);
+        float r=Math.Min(w,h)*.45f;
+        PointF At(double angle,float length)=>new((float)Math.Sin(angle*Math.PI/30)*r*length,-(float)Math.Cos(angle*Math.PI/30)*r*length);
+        using var line=new Pen(part.Text,2){StartCap=LineCap.Round,EndCap=LineCap.Round};
+        for(int n=0;n<60;n++){
+            if(n%5!=0&&part.Design!=0)continue;
+            line.Width=n%5==0?2:1;
+            line.Color=Color.FromArgb(n%5==0?215:80,part.Text);
+            if(part.Design==2){
+                var p=At(n,.84f);
+                Art.Text(g,(n==0?12:n/5).ToString(),new((int)p.X-20,(int)p.Y-14,40,28),Math.Clamp((int)(r*.2f),10,18),part.Text,"Segoe UI");
+            }else g.DrawLine(line,At(n,n%5==0?.84f:.95f),At(n,1));
+        }
+        void Hand(double value,float length,float width,Color color){
+            line.Color=color;line.Width=width;g.DrawLine(line,At(value,-.07f),At(value,length));
+        }
+        Hand(now.Hour*5+now.Minute/12d,.5f,Math.Max(3,r*.07f),part.Text);
+        Hand(now.Minute+now.Second/60d,.73f,Math.Max(2,r*.045f),part.Text);
+        if(part.Design!=1)Hand(now.Second,.88f,1.5f,part.Highlight);
+        using var dot=new SolidBrush(part.Highlight);g.FillEllipse(dot,-3,-3,6,6);g.Restore(state);
+    }
+    static void Calendar(Graphics g,Part p,int w,int h,DateTime now){
+        if(p.Design==1||w<200){
+            Art.Text(g,now.ToString("M월 ddd",Korean),new(0,h/2-38,w,26),p.Font(15),p.Highlight);
+            Art.Text(g,now.Day.ToString(),new(0,h/2-18,w,56),p.Font(38),p.Text,"Segoe UI Semibold");return;
+        }
+        bool week=p.Design==2||h<150;
+        int start=(int)new DateTime(now.Year,now.Month,1).DayOfWeek;
+        int days=DateTime.DaysInMonth(now.Year,now.Month);
+        int rows=week?1:(days+start+6)/7;
+        int dx=(w-16)/7,dy=(h-35)/(rows+1);
+        Art.Text(g,now.ToString("yyyy년 M월",Korean),new(0,1,w,32),p.Font(16),p.Text);
+        for(int n=0;n<7;n++){
+            int x=(w-7*dx)/2+n*dx;
+            Art.Text(g,"일월화수목금토"[n].ToString(),new(x,32,dx,dy),12,p.Highlight);
+            for(int row=0;row<rows;row++){
+                int day=week?now.Day-(int)now.DayOfWeek+n:row*7+n-start+1;
+                if(day<1||day>days)continue;
+                var cell=new Rectangle(x,32+(row+1)*dy,dx,dy);
+                if(day==now.Day)Art.Box(g,cell,12,p.Highlight);
+                Art.Text(g,day.ToString(),cell,Math.Clamp(dy-4,12,17),day==now.Day?Art.Night:p.Text,"Segoe UI");
+            }
+        }
+    }
+}
