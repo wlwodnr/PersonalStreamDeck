@@ -519,6 +519,7 @@ static class Program {
         TapAt(950,446);view.shortcuts.Poll(now+2400);Check(received.Count==5);
         view.Dispose();
         CheckWidgets(dir,sample);
+        CheckGuides(dir);
         Check(MemoryCleanup.TestCurrentProcess());
         File.WriteAllText(Path.Combine(dir,"ok.txt"),"passed");
     }
@@ -656,5 +657,51 @@ static class Program {
         }
         sound.Stop();
         File.WriteAllText(Path.Combine(dir,"audio.txt"),$"{result}: {apps.Length} apps");
+    }
+    static void CheckGuides(string dir){
+        static void Check(bool ok,[System.Runtime.CompilerServices.CallerLineNumber]int line=0){if(!ok)throw new Exception("guide check failed at line "+line);}
+        static void Prepare(Control root){_=root.Handle;foreach(Control child in root.Controls)Prepare(child);}
+        string record=Path.Combine(Deck.Folder,"guide.txt");
+        File.Delete(record);
+        var deck=new Deck();
+        deck.Layout[PanelLayout.Mixer]=PanelLayout.Defaults[PanelLayout.Mixer] with{Hidden=false,Area=PanelLayout.Cells(3,1,3,2)};
+        deck.Layout[PanelLayout.Focus]=PanelLayout.Defaults[PanelLayout.Focus] with{Hidden=false,Area=PanelLayout.Cells(6,1,2,2)};
+        using var editor=new Editor(deck);Prepare(editor);
+        string before=deck.Encode();
+        using var probe=new Bitmap(1,1);using var measure=Graphics.FromImage(probe);Art.Quality(measure);
+        Editor.Tour Open(){editor.StartTour();var t=editor.Controls.OfType<Editor.Tour>().Single();_=t.Handle;return t;}
+        var tour=Open();var guide=tour.Guide;
+        Check(guide.Fits(measure));
+        for(int n=1;;n++){
+            Check(tour.ClientRectangle.Contains(guide.Card));
+            using(var bmp=new Bitmap(tour.Width,tour.Height)){tour.DrawToBitmap(bmp,tour.ClientRectangle);bmp.Save(Path.Combine(dir,$"tour-{n:00}.png"));}
+            if(n==guide.Count)break;
+            guide.Press(0);Check(guide.Index==n);
+        }
+        guide.Press(1);Check(guide.Index==guide.Count-2);guide.Press(0);
+        Check(!Guide.Seen("editor"));guide.Press(0);
+        Check(Guide.Seen("editor")&&!Guide.Seen("panel")&&!editor.Controls.OfType<Editor.Tour>().Any()&&editor.display.Data.Encode()==before);
+        // Skipping also ends the tour, and it can be opened again.
+        tour=Open();tour.Guide.Press(2);Check(!editor.Controls.OfType<Editor.Tour>().Any());
+        var view=editor.display;var form=view.Window;form.Bounds=new(1920,0,1024,600);_=form.Handle;
+        view.Editing=false;view.StartGuide();
+        var panel=view.Guide!;
+        Check(panel.Fits(measure)&&panel.Count==10);
+        void Touch(int x,int y){var p=form.PointToScreen(new Point(x,y));form.HandleContact(582,7,8192,p);form.HandleContact(583,7,8192,p);}
+        for(int n=1;;n++){
+            var card=panel.Card;
+            Check(new Rectangle(0,0,1024,600).Contains(card));
+            using(var bmp=new Bitmap(1024,600)){form.DrawToBitmap(bmp,new(0,0,1024,600));bmp.Save(Path.Combine(dir,$"touch-{n:00}.png"));}
+            // The card itself does nothing. Only the buttons and the lit area move on.
+            Touch(card.X+12,card.Y+12);Check(panel.Index==n-1);
+            Touch(card.Right-60,card.Bottom-50);
+            if(n==panel.Count)break;
+            Check(panel.Index==n&&view.Guide==panel);
+        }
+        Check(view.Guide==null&&Guide.Seen("panel")&&!view.widgets.Focus.Active&&view.Current==0&&view.Data.Encode()==before);
+        // Widgets that are not on screen are not explained.
+        Check(Guide.PanelPages(new Deck().Layout).All(p=>p.Title!="앱별 음량"));
+        view.StartGuide();view.CancelGesture();Check(view.Guide==null);
+        view.Dispose();File.Delete(record);
     }
 }

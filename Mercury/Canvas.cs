@@ -146,6 +146,11 @@ class DisplayView:IDisposable {
     readonly TouchPanel window=new();
     readonly System.Windows.Forms.Timer hold=new(){Interval=700};
     internal HomeEditor? Home;
+    internal Guide? Guide;
+    internal void StartGuide(){
+        CancelGesture();
+        Guide=new Guide(Guide.PanelPages(Compose()),new Size(1024,600),true,done=>{Guide=null;if(done)Guide.Mark("panel");});
+    }
     internal Func<Part[],bool>? SaveHome;
     bool CanArrange(Point point){
         if(Editing||Draft!=null||widgets.Details>=0)return false;
@@ -215,7 +220,7 @@ class DisplayView:IDisposable {
         widgets.Focus.Saved=SaveWork;
         widgets.Focus.Finished=text=>{
             Chime();
-            if(origin==null&&!Editing&&Home==null)Banner(text,6000);
+            if(origin==null&&!Editing&&Home==null&&Guide==null)Banner(text,6000);
             window.Invalidate();
         };
         shortcuts=new(window,text=>{if(origin==null&&!Editing)Feedback(text);});
@@ -227,6 +232,7 @@ class DisplayView:IDisposable {
         hold.Tick+=(_,_)=>StartHome();
         window.MouseDown+=(_,e)=>{
             if(e.Button!=MouseButtons.Left)return;
+            if(Guide!=null){Guide.Down(e.Location);return;}
             if(Home!=null){Home.Down(e.Location);return;}
             widgets.Sliding=Slides(e.Location);
             if(!widgets.Sliding&&CanArrange(e.Location))hold.Start();
@@ -240,6 +246,7 @@ class DisplayView:IDisposable {
         window.MouseMove+=(_,e)=>{if(Home!=null)Home.Move(e.Location);else if(origin!=null)Drag(e.Location);};
         window.MouseUp+=(_,e)=>{if(e.Button!=MouseButtons.Left)return;
             hold.Stop();
+            if(Guide!=null){Guide.Up(e.Location);window.Invalidate();return;}
             if(Home!=null)Home.Up(e.Location);else if(origin!=null)Release(e.Location);};
         timer.Tick+=(_,_)=>{
             double t=Math.Min(1,clock.Elapsed.TotalMilliseconds/160.0);
@@ -253,7 +260,7 @@ class DisplayView:IDisposable {
             window.Invalidate();
         };
     }
-    public void CancelGesture(){hold.Stop();Home=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Focus.Discard();widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
+    public void CancelGesture(){hold.Stop();Home=null;Guide=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Focus.Discard();widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
     // Show feedback or a pressed state until the given time. initial is the slide offset to animate back from.
     void Animate(long duration,int from=0){
         until=duration<0?0:Environment.TickCount64+duration;initial=from;
@@ -393,6 +400,7 @@ class DisplayView:IDisposable {
         g.Clear(Art.Night);
         widgets.TrimFrames(Home?.Parts??Draft??Layout,Home?.PreviewFrames==true);
         if(Home!=null)Home.Paint(g);else Render(g,Draft??Compose());
+        Guide?.Paint(g);
     }
     internal void Render(Graphics g,Part[] parts){
         void Item(int i,Part part,bool down){

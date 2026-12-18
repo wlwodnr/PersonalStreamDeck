@@ -31,7 +31,7 @@ partial class Editor:Form {
     internal readonly DisplayView display=new();
     readonly Pill[] tabs=new Pill[3];
     readonly Label status,hint;
-    readonly Pill undoButton,redoButton,run;
+    readonly Pill undoButton,redoButton,save,run;
     readonly Stack<Deck> undo=new(),redo=new();
     readonly System.Windows.Forms.Timer clock=new(){Interval=1000};
     Deck data=>display.Data;
@@ -49,9 +49,10 @@ partial class Editor:Form {
         SuspendLayout();
         Lab(this,"Mercury Deck",24,16,210,42,28);
         status=Lab(this,"",240,20,480,38,15,true);
+        help=Btn(this,"사용법  ▾",732,20,106,ChooseGuide);
         undoButton=Btn(this,"실행 취소",846,20,98,()=>Back(undo,redo));
         redoButton=Btn(this,"다시 실행",952,20,98,()=>Back(redo,undo));
-        Btn(this,"저장",1058,20,94,()=>SaveChanges());
+        save=Btn(this,"저장",1058,20,94,()=>SaveChanges());
         run=Btn(this,"",1160,20,160,ToggleMode);run.Accent=true;
         Put(this,new Panel{BackColor=Art.Track},24,70,1296,1);
         for(int i=0;i<3;i++){
@@ -87,7 +88,11 @@ partial class Editor:Form {
             e.Cancel=answer==DialogResult.Cancel || (answer==DialogResult.Yes&&!SaveChanges());
         };
         FormClosed+=(_,_)=>display.Dispose();
-        Shown+=(_,_)=>{Connect();clock.Start();};
+        Shown+=(_,_)=>{
+            Connect();clock.Start();
+            // Started with --use, the window is already minimized by now.
+            BeginInvoke(()=>{if(display.Editing&&!Guide.Seen("editor"))StartTour();});
+        };
         Resize+=(_,_)=>{
             if(WindowState==FormWindowState.Normal && !display.Editing){
                 display.Editing=true;display.CancelGesture();Sync();
@@ -175,6 +180,8 @@ partial class Editor:Form {
             if(dirty&&!SaveChanges())return;
         }
         display.CancelGesture();display.Editing=!display.Editing;Sync();
-        if(!display.Editing)WindowState=FormWindowState.Minimized;
+        if(display.Editing)return;
+        if(!Guide.Seen("panel"))display.StartGuide();
+        WindowState=FormWindowState.Minimized;
     }
 }
