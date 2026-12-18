@@ -19,6 +19,8 @@ sealed partial class Widgets:IDisposable {
     int counter;
     public int Details=-1;
     public bool Sliding;
+    // Taps on the balance widget move on from the reading chosen in the editor.
+    internal int Metric;
     Metrics current;
     public Widgets(TouchPanel window){
         this.window=window;
@@ -99,6 +101,7 @@ sealed partial class Widgets:IDisposable {
             g.DrawImage(ClockFace(image,w,h,part.Radius),0,0,w,h);
         }else if(id<PanelLayout.Cpu||!part.Plain||Details==id-PanelLayout.Cpu)
             Art.Box(g,box,part.Radius,part.Background,id>=PanelLayout.Cpu&&Details==id-PanelLayout.Cpu?part.Highlight:null);
+        if(id==PanelLayout.Balance){Balance(g,part,w,h);return;}
         if(id==PanelLayout.Dial){Dial(g,part,w,h,DateTime.Now);return;}
         if(id==PanelLayout.Calendar){Calendar(g,part,w,h,DateTime.Now);return;}
         if(id>=PanelLayout.Cpu){
@@ -197,6 +200,44 @@ sealed partial class Widgets:IDisposable {
             if(audio.Percent!=null&&part.Design!=1)Art.Box(g,new(x+length-9,h/2-9,18,18),9,ink);
             Art.Text(g,audio.Percent==null?"—":$"{volume}%",new(w*3/4,0,w/4,h),part.Font(w<250?14:17),ink);
         }
+    }
+    void Balance(Graphics g,Part part,int w,int h){
+        bool low=h<120,wide=w>=300;
+        int i=(part.Design+Metric)%3,pad=low?14:18;
+        var faint=Color.FromArgb(140,part.Text);
+        Art.Label(g,wide||!low?Names[i]+" 사용률":Names[i],new(pad-2,low?8:12,w/2,26),part.Font(15),Art.Soft);
+        if(wide)Art.Text(g,"최근 60초",new(w-96,low?8:12,82,26),part.Font(15),Art.Soft);
+        int size=low?part.Font(26):Math.Min(part.Font(44),w/5);
+        float x=low?wide?112:62:pad,y=low?6:40;
+        if(current.Exact(i) is double value){
+            // NVML reports whole percentages, so GPU has no decimals.
+            string text=value.ToString(i==1?"0":"0.0",CultureInfo.InvariantCulture);
+            int dot=text.IndexOf('.');
+            x=Art.Run(g,dot<0?text:text[..dot],x,y,size,part.Text);
+            Art.Run(g,(dot<0?"":text[dot..])+"%",x,y,size,faint);
+        }else Art.Run(g,"—",x,y,size,faint);
+        if(!low)for(int k=0;k<3;k++)Art.Box(g,new(w-50+k*12,54,6,6),3,k==i?part.Highlight:Art.Track);
+        Trend(g,part,i,w,h,low?h*52/100:Math.Max(h*53/100,y+size+12));
+    }
+    // The filled chart follows the rounded corners of the card, so it needs no clipping.
+    void Trend(Graphics g,Part part,int metric,int w,int h,float top){
+        int radius=Math.Min(part.Radius,h/4),n=60-history.Count;
+        float bottom=h-Math.Max(radius,8)-2;
+        var points=new List<PointF>(60);
+        foreach(var sample in history){
+            if(sample.Exact(metric) is double value)points.Add(new(w*n/59f,bottom-(bottom-top)*(float)value/100));
+            n++;
+        }
+        if(points.Count<2)return;
+        using var line=new GraphicsPath();line.AddLines(points.ToArray());
+        using var area=(GraphicsPath)line.Clone();
+        float start=points[0].X,end=points[^1].X;
+        if(radius>0&&end>w-1)area.AddArc(w-2*radius,h-2*radius,2*radius,2*radius,0,90);else area.AddLine(end,h-1,end,h);
+        if(radius>0&&start<radius)area.AddArc(0,h-2*radius,2*radius,2*radius,90,90);else area.AddLine(start,h,start,h-1);
+        area.CloseFigure();
+        g.FillPath(Art.Brush(Color.FromArgb(51,Art.Blue)),area);
+        using var pen=new Pen(part.Highlight,2){LineJoin=LineJoin.Round};
+        g.DrawPath(pen,line);
     }
     public void PaintDetails(Graphics g,Color highlight){
         int id=Details;

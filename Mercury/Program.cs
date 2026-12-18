@@ -310,7 +310,7 @@ static class Program {
             string keep=view.Data.Encode();
             void Drop(int widget,int x,int y){
                 int row=widget==First?PanelLayout.Gallery.Length:Array.IndexOf(PanelLayout.Gallery,widget);
-                Pointer(list,"Down",new Point(62,80+40*row));
+                Pointer(list,"Down",new Point(62,78+36*row));
                 Point dest=list.PointToClient(area.PointToScreen(Center(x,y)));
                 Pointer(list,"Move",dest);Pointer(list,"Up",dest);
             }

@@ -1,9 +1,9 @@
 partial class Editor {
     // Mouse capture keeps the preview local to this editor and supports Escape to cancel.
     sealed class WidgetList:Control {
-        const int TopRow=60,RowHeight=40;
+        const int TopRow=60,RowHeight=36;
         readonly Editor host;
-        static readonly int[] Glyphs=[0xE823,0xE8D6,0xE767,0xE950,0xE7F4,0xE977,0xE787,0xE916,0xE91B,0xE8A7,0xE80F];
+        static readonly int[] Glyphs=[0xE823,0xE81C,0xE787,0xE8D6,0xE767,0xE950,0xE7F4,0xE977,0xE9D9,0xE91B,0xE8A7,0xE80F];
         static readonly int[] Entries=[..PanelLayout.Gallery,PanelLayout.Buttons];
         // These entries add a new item each time instead of moving the existing one.
         static bool Repeats(int id)=>PanelLayout.Repeatable(id)||id==PanelLayout.Buttons;
@@ -21,19 +21,19 @@ partial class Editor {
             Art.Text(g,"위젯 목록",new(8,8,106,44),19,Art.Ink);
             int free=PanelLayout.FreeCells(host.Parts);
             Art.Text(g,$"빈칸 {free}",new(124,8,92,44),14,Art.Soft);
-            Art.Text(g,"고정 버튼은 넘겨도 그대로 있고,",new(6,516,214,26),13,Art.Soft);
-            Art.Text(g,"프로필 버튼은 함께 넘어가요.",new(0,542,226,26),13,Art.Soft);
+            Art.Text(g,"고정 버튼은 넘겨도 그대로 있고,",new(6,606,214,24),13,Art.Soft);
+            Art.Text(g,"프로필 버튼은 함께 넘어가요.",new(0,630,226,24),13,Art.Soft);
             for(int k=0;k<Entries.Length;k++){
                 int i=Entries[k],y=TopRow+k*RowHeight;
                 var item=Repeats(i)?PanelLayout.Defaults[PanelLayout.Frame]:host.Parts[i];
                 string label=i==PanelLayout.Frame?"사진 · GIF":i==PanelLayout.Extra?"고정 버튼":i==PanelLayout.Buttons?"프로필 버튼":PanelLayout.Names[i];
                 var color=item.Hidden?Art.Soft:Art.Focus;
                 bool active=i==(host.id>=PanelLayout.Buttons||host.key!=null&&!host.display.Pinned(host.id)?PanelLayout.Buttons:!PanelLayout.Repeatable(host.id)?host.id:host.key==null?PanelLayout.Frame:PanelLayout.Extra);
-                if(active||hover==k)Art.Box(g,new(6,y,Width-12,38),8,active?Art.Hover:Art.Control);
-                Art.Text(g,((char)Glyphs[k]).ToString(),new(8,y,36,38),19,color,"Segoe MDL2 Assets");
-                Art.Label(g,label,new(46,y,102,38),15,item.Hidden?Art.Soft:Art.Ink);
-                Art.Text(g,PanelLayout.Span(item.Area).Replace(" ",""),new(144,y,43,38),13,Art.Soft);
-                Art.Text(g,item.Hidden?"＋":"−",new(184,y,35,38),21,item.Hidden?Art.Focus:Art.Soft);
+                if(active||hover==k)Art.Box(g,new(6,y,Width-12,34),8,active?Art.Hover:Art.Control);
+                Art.Text(g,((char)Glyphs[k]).ToString(),new(8,y,36,34),19,color,"Segoe MDL2 Assets");
+                Art.Label(g,label,new(46,y,102,34),15,item.Hidden?Art.Soft:Art.Ink);
+                Art.Text(g,PanelLayout.Span(item.Area).Replace(" ",""),new(144,y,43,34),13,Art.Soft);
+                Art.Text(g,item.Hidden?"＋":"−",new(184,y,35,34),21,item.Hidden?Art.Focus:Art.Soft);
             }
         }
         protected override void OnMouseLeave(EventArgs e){hover=-1;Invalidate();}

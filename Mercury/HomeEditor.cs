@@ -9,6 +9,7 @@ sealed class HomeEditor {
     static readonly string[] Fills=["#1E1E2A","#262A4D","#2C283F","#3A2C42","#2B2B36"];
     readonly DisplayView view;
     readonly Stack<Part[]> history=new();
+    const int PageSize=8;
     internal Part[] Parts {get;private set;}
     int selected;
     bool gallery,resizing;
@@ -24,7 +25,7 @@ sealed class HomeEditor {
     }
     static Point Local(Point p)=>new((int)((p.X-Left)/Scale),(int)((p.Y-Top)/Scale));
     static Rectangle Handle(Rectangle r)=>new(r.Right-46,r.Bottom-46,46,46);
-    static Rectangle Card(int i)=>new(24+i%3*328,80+i/3*248,316,232);
+    static Rectangle Card(int i)=>new(20+i%4*248,80+i/4*248,240,232);
     static Rectangle Chip(int i)=>new(488+i*60,540,56,56);
     public void Interrupt(){
         if(start!=null)Parts=start;
@@ -69,9 +70,9 @@ sealed class HomeEditor {
         if(gallery){
             if(Cancel.Contains(p)){gallery=false;return;}
             if(Next.Contains(p)){tab=1-tab;return;}
-            for(int k=0;k<6&&tab*6+k<PanelLayout.Gallery.Length;k++){
-                int i=view.Allocate(Parts,PanelLayout.Gallery[tab*6+k]);
-                if(!Card(k).Contains(p)||PanelLayout.Gallery[tab*6+k]==PanelLayout.Extra)continue;
+            for(int k=0;k<PageSize&&tab*PageSize+k<PanelLayout.Gallery.Length;k++){
+                int i=view.Allocate(Parts,PanelLayout.Gallery[tab*PageSize+k]);
+                if(!Card(k).Contains(p)||PanelLayout.Gallery[tab*PageSize+k]==PanelLayout.Extra)continue;
                 if(i<0)return;
                 selected=i;
                 if(Item.Hidden){
@@ -118,7 +119,7 @@ sealed class HomeEditor {
         string error=invalid??notice;
         string title=gallery?"위젯 목록":selected<0?"홈 화면 편집":view.PartName(selected,Parts)+"   ·   "+PanelLayout.Span(Item.Area);
         Art.Text(g,error==""?title:error,new(252,6,538,52),error==""?22:18,error==""?Art.Ink:Art.Warn);
-        if(gallery){Button(g,Next,tab==0?"사진 · 달력  ›":"‹  기본 위젯");PaintGallery(g);return;}
+        if(gallery){Button(g,Next,tab==0?"PC 상태 · 사진  ›":"‹  시계 · 소리");PaintGallery(g);return;}
         Button(g,Undo,"실행 취소",false,history.Count>0);Button(g,Done,"완료",true);
         var state=g.Save();g.TranslateTransform(Left,Top);g.ScaleTransform(Scale,Scale);
         PanelLayout.Guides(g);
@@ -150,22 +151,22 @@ sealed class HomeEditor {
         if(selected>=0&&PanelLayout.Optional(selected))Button(g,Remove,"제거");
     }
     void PaintGallery(Graphics g){
-        for(int k=0;k<6&&tab*6+k<PanelLayout.Gallery.Length-1;k++){
-            int i=PanelLayout.Gallery[tab*6+k];
+        for(int k=0;k<PageSize&&tab*PageSize+k<PanelLayout.Gallery.Length;k++){
+            int i=PanelLayout.Gallery[tab*PageSize+k];
             if(i==PanelLayout.Extra)continue;
             var card=Card(k);var part=PanelLayout.Repeatable(i)?PanelLayout.Defaults[i]:Parts[i];
             Art.Box(g,card,12,Art.Panel);
-            var preview=new Rectangle(card.X+25,card.Y+14,266,146);
+            var preview=new Rectangle(card.X+14,card.Y+14,212,118);
             var area=part.Area;
-            float factor=Math.Min(266f/area.Width,146f/area.Height);
+            float factor=Math.Min(212f/area.Width,118f/area.Height);
             int w=(int)(area.Width*factor),h=(int)(area.Height*factor);
             var state=g.Save();
-            g.TranslateTransform(preview.X+(266-w)/2,preview.Y+(146-h)/2);
+            g.TranslateTransform(preview.X+(212-w)/2,preview.Y+(118-h)/2);
             g.ScaleTransform(factor,factor);g.TranslateTransform(-area.X,-area.Y);
             PanelLayout.Draw(g,i,part with{Hidden=false},()=>view.widgets.Paint(g,i,part));
             g.Restore(state);
-            Art.Text(g,(PanelLayout.Repeatable(i)?"사진 · GIF":PanelLayout.Names[i])+"   "+PanelLayout.Span(area),new(card.X+2,card.Y+166,190,52),18,Art.Ink);
-            Button(g,new(card.X+195,card.Y+169,103,46),part.Hidden?"＋ 추가":"선택",part.Hidden);
+            Art.Text(g,(PanelLayout.Repeatable(i)?"사진 · GIF":PanelLayout.Names[i])+"   "+PanelLayout.Span(area),new(card.X+4,card.Y+138,232,32),17,Art.Ink);
+            Button(g,new(card.X+20,card.Y+176,200,44),part.Hidden?"＋ 추가":"선택",part.Hidden);
         }
     }
 }

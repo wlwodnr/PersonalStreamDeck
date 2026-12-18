@@ -55,6 +55,13 @@ static class Art {
         g.DrawString(text,Font(size,font??Fonts.For(text)),Brush(c),r,centered);
     static readonly StringFormat leading=new(){LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter};
     public static void Label(Graphics g,string text,Rectangle r,int size,Color c)=>g.DrawString(text,Font(size,Fonts.For(text)),Brush(c),r,leading);
+    static readonly StringFormat tight=new(StringFormat.GenericTypographic){FormatFlags=StringFormatFlags.NoWrap|StringFormatFlags.NoClip};
+    // Draws at an exact position and returns where the text ends, so two colors can share a line.
+    public static float Run(Graphics g,string text,float x,float y,int size,Color c){
+        var font=Font(size,Fonts.For(text));
+        g.DrawString(text,font,Brush(c),x,y,tight);
+        return x+g.MeasureString(text,font,PointF.Empty,tight).Width;
+    }
     // Base64 images are long strings. Look them up by reference first so a repaint does not hash every image again.
     static readonly Dictionary<string,Bitmap> byReference=new(ReferenceEqualityComparer.Instance);
     static readonly Dictionary<string,Bitmap> images=new();
@@ -225,7 +232,7 @@ class DisplayView:IDisposable {
             window.Invalidate();
         };
     }
-    public void CancelGesture(){hold.Stop();Home=null;shortcuts.Clear();widgets.Details=-1;widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
+    public void CancelGesture(){hold.Stop();Home=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
     // Show feedback or a pressed state until the given time. initial is the slide offset to animate back from.
     void Animate(long duration,int from=0){
         until=duration<0?0:Environment.TickCount64+duration;initial=from;
@@ -299,6 +306,7 @@ class DisplayView:IDisposable {
         }
         if(id<0)return;
         if(parts[id].Interaction is Tile tile){RunButton(id,tile);return;}
+        if(id==PanelLayout.Balance){widgets.Metric++;window.Invalidate();return;}
         if(id>=PanelLayout.Frame)return;
         p=PanelLayout.Map(parts,id,p);
         if(id is >=PanelLayout.Cpu and <=PanelLayout.Ram){

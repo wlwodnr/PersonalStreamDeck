@@ -120,6 +120,7 @@ sealed partial class Widgets {
         PanelLayout.Dial=>["클래식","미니멀","숫자판"],
         PanelLayout.Media=>["앨범","레코드","미니멀"],
         PanelLayout.Volume=>["슬라이더","눈금","그라데이션"],
+        PanelLayout.Balance=>["CPU부터","GPU부터","RAM부터"],
         _ when PanelLayout.Repeatable(id)=>["채우기","맞추기","액자"],
         _=>["링","막대","그래프"]
     };
