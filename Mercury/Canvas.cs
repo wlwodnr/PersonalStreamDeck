@@ -150,7 +150,7 @@ class DisplayView:IDisposable {
     bool CanArrange(Point point){
         if(Editing||Draft!=null||widgets.Details>=0)return false;
         int id=PanelLayout.Hit(Compose(),point);
-        return id is not (PanelLayout.Volume or PanelLayout.Ram);
+        return id is not (PanelLayout.Volume or PanelLayout.Ram or PanelLayout.Focus);
     }
     internal Part[] Compose()=>PanelLayout.Compose(Data.Layout,Data.Profiles[Current]);
     internal string? LayoutError(Part[] parts)=>PanelLayout.Error(parts)??PanelLayout.Conflict(Data,Current,parts);
@@ -212,6 +212,12 @@ class DisplayView:IDisposable {
     public TouchPanel Window=>window;
     public DisplayView(){
         widgets=new(window){FrameVisible=FrameVisible,FrameNeeded=FrameNeeded,Used=Used};
+        widgets.Focus.Saved=SaveWork;
+        widgets.Focus.Finished=text=>{
+            Chime();
+            if(origin==null&&!Editing&&Home==null)Banner(text,6000);
+            window.Invalidate();
+        };
         shortcuts=new(window,text=>{if(origin==null&&!Editing)Feedback(text);});
         window.Text="Mercury · 터치 패널";
         window.FormBorderStyle=FormBorderStyle.None;
@@ -247,7 +253,7 @@ class DisplayView:IDisposable {
             window.Invalidate();
         };
     }
-    public void CancelGesture(){hold.Stop();Home=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
+    public void CancelGesture(){hold.Stop();Home=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Focus.Discard();widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
     // Show feedback or a pressed state until the given time. initial is the slide offset to animate back from.
     void Animate(long duration,int from=0){
         until=duration<0?0:Environment.TickCount64+duration;initial=from;
@@ -289,14 +295,15 @@ class DisplayView:IDisposable {
         if(!moved||SameShortcut(a,point)){offset=0;Tap(a);return;}
         int delta=Math.Sign(offset);
         if(Math.Abs(offset)>=48 && Current+delta is >=0 and <=2){
+            widgets.Focus.Commit();
             Current+=delta;offset-=delta*672;
             Changed?.Invoke(Current);
         }
         Animate(-1,offset);
     }
-    bool memoryNotice;
-    void Feedback(string text,bool memory=false){
-        memoryNotice=memory;
+    bool asBanner;
+    void Feedback(string text,bool banner=false){
+        asBanner=banner;
         message=text;Animate(950);
     }
     async Task CleanMemory(){
@@ -310,8 +317,27 @@ class DisplayView:IDisposable {
         catch(Exception){result="메모리 정리 실패";}
         finally{cleaning=false;nextCleanup=Environment.TickCount64+10000;}
         if(!window.IsDisposed&&origin==null&&!Editing){
-            memoryNotice=true;message=result;Animate(4500);
+            Banner(result,4500);
         }
+    }
+    void Banner(string text,long duration){asBanner=true;message=text;Animate(duration);}
+    internal Action Chime=System.Media.SystemSounds.Asterisk.Play;
+    void SaveWork(int minutes){
+        var parts=Compose();
+        if(parts[PanelLayout.Focus].Hidden)return;
+        parts[PanelLayout.Focus]=parts[PanelLayout.Focus] with{Work=minutes};
+        if(SaveHome?.Invoke(parts)!=true)Feedback("저장하지 못했어요");
+        window.Invalidate();
+    }
+    void TapFocus(Part part,Point p){
+        if(Editing){Feedback("사용 모드에서 타이머를 시작할 수 있어요");return;}
+        var timer=widgets.Focus;
+        bool held=Environment.TickCount64-touchStart>=600;
+        if(timer.Draft!=null){if(held)timer.Commit();else timer.Step(p.X<(part.Area.Width-10)/2?-1:1);}
+        else if(!held)timer.Toggle(part);
+        else if(timer.Active)timer.Reset();
+        else timer.Edit(part.Work);
+        window.Invalidate();
     }
     void TapMixer(Part part,Point p){
         if(widgets.AppAt(part,p) is not {Bar:false} row)return;
@@ -326,6 +352,7 @@ class DisplayView:IDisposable {
         }
         if(id<0)return;
         if(parts[id].Interaction is Tile tile){RunButton(id,tile);return;}
+        if(id==PanelLayout.Focus){TapFocus(parts[id],Local(parts[id],p));return;}
         if(id==PanelLayout.Mixer){TapMixer(parts[id],Local(parts[id],p));return;}
         if(id==PanelLayout.Balance){widgets.Metric++;window.Invalidate();return;}
         if(id>=PanelLayout.Frame)return;
@@ -356,7 +383,7 @@ class DisplayView:IDisposable {
             Animate(200);
             return;
         }
-        memoryNotice=false;
+        asBanner=false;
         try{message=Editing?"편집 중 · 실행 안 함":Actions.Run(tile);}
         catch(Exception ex){message=ex.Message;}
         Animate(650);
@@ -393,7 +420,7 @@ class DisplayView:IDisposable {
         for(int i=0;i<PanelLayout.Buttons;i++)
             if(!parts[i].Hidden&&Pinned(i))Item(i,parts[i],pressed==i);
         if(widgets.Details>=0)widgets.PaintDetails(g,parts[3+widgets.Details].Highlight);
-        if(memoryNotice&&message!=""){
+        if(asBanner&&message!=""){
             Rectangle banner=new(212,516,600,64);
             Art.Box(g,banner,12,Art.Panel,Art.Ink);
             Art.Text(g,message,banner,22,Art.Ink);
@@ -404,7 +431,7 @@ class DisplayView:IDisposable {
         Art.Box(g,new(0,0,w,h),part.Radius,part.Background);
         Art.Box(g,new(Math.Clamp((Current*672+offset)*w/2016,0,w-w/3),0,w/3,h),part.Radius,part.Highlight);
         for(int i=0;i<3;i++)Art.Text(g,Deck.Names[i],new(w*i/3,0,w/3,h),part.Font(20),part.Text);
-        if(!memoryNotice&&message!=""){Art.Box(g,new(0,0,w,h),part.Radius,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
+        if(!asBanner&&message!=""){Art.Box(g,new(0,0,w,h),part.Radius,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
     }
     public void Dispose(){hold.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
 }

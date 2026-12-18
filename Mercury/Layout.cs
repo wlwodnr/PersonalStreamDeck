@@ -1,6 +1,6 @@
 using System.Drawing.Drawing2D;
 
-record Part(Rectangle Area,string Fill="#1E1E2A",string Ink="#EDEDF3",string Accent="#9CB4E8",int Radius=12,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture="",int Design=0,string Asset="",Tile? Interaction=null,string Caption=""){
+record Part(Rectangle Area,string Fill="#1E1E2A",string Ink="#EDEDF3",string Accent="#9CB4E8",int Radius=12,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture="",int Design=0,string Asset="",Tile? Interaction=null,string Caption="",int Work=25,int Rest=5){
     public int Font(int size)=>(int)Math.Round(size*FontPercent/100d);
     public Color Text=>Art.C(Ink);
     public Color Highlight=>Art.C(Accent);
@@ -8,8 +8,8 @@ record Part(Rectangle Area,string Fill="#1E1E2A",string Ink="#EDEDF3",string Acc
 }
 
 static class PanelLayout {
-    public const int Clock=0,Media=1,Volume=2,Cpu=3,Ram=5,Reserved=6,Profiles=7,Frame=8,Calendar=12,Dial=13,Extra=14,Balance=Extra+Cols*Rows,Dusk=Balance+1,Mixer=Dusk+1,Buttons=Mixer+1;
-    public static readonly string[] Names=["시계 · 날짜","미디어","음량","CPU","GPU","RAM","","프로필 표시줄","프레임 1","프레임 2","프레임 3","프레임 4","달력","아날로그 시계",..Enumerable.Range(5,Balance-Extra).Select(i=>$"프레임 {i}"),"시스템 잔고","해 지는 시계","앱별 음량"];
+    public const int Clock=0,Media=1,Volume=2,Cpu=3,Ram=5,Reserved=6,Profiles=7,Frame=8,Calendar=12,Dial=13,Extra=14,Balance=Extra+Cols*Rows,Dusk=Balance+1,Mixer=Dusk+1,Focus=Mixer+1,Buttons=Focus+1;
+    public static readonly string[] Names=["시계 · 날짜","미디어","음량","CPU","GPU","RAM","","프로필 표시줄","프레임 1","프레임 2","프레임 3","프레임 4","달력","아날로그 시계",..Enumerable.Range(5,Balance-Extra).Select(i=>$"프레임 {i}"),"시스템 잔고","해 지는 시계","앱별 음량","집중 타이머"];
     public static bool Repeatable(int id)=>id is >=Frame and <Calendar or >=Extra and <Balance;
     public static int Allocate(Part[] parts,int template){
         if(template==Buttons)return Array.FindIndex(parts,Buttons,p=>p.Interaction!.Empty);
@@ -21,7 +21,7 @@ static class PanelLayout {
         ?Defaults[Extra] with{Interaction=new Tile{Name="새 버튼",Icon=31,Action=1}}
         :Defaults[id];
     public static bool Optional(int id)=>id is >=0 and <=Ram or >=Frame and <Buttons;
-    public static readonly int[] Gallery=[Clock,Dusk,Dial,Calendar,Media,Volume,Mixer,Cpu,Cpu+1,Ram,Balance,Frame,Extra];
+    public static readonly int[] Gallery=[Clock,Dusk,Dial,Calendar,Focus,Media,Volume,Mixer,Cpu,Cpu+1,Ram,Balance,Frame,Extra];
     public static readonly Part[] Templates=[
         new(new(16,16,320,262),"#34264E","#FFFFFF"),
         new(new(16,278,320,150),Accent:"#4B4876"),
@@ -35,7 +35,7 @@ static class PanelLayout {
         new(new(0,0,2*W,2*H),Hidden:true),
         ..Enumerable.Repeat(new Part(new(0,0,W,H),Hidden:true),Balance-Extra),
         new(new(0,0,3*W,2*H),Hidden:true),new(new(0,0,3*W,2*H),"#2A2848",Accent:"#AEA8E0",Hidden:true),
-        new(new(0,0,3*W,2*H),Hidden:true)
+        new(new(0,0,3*W,2*H),Hidden:true),new(new(0,0,2*W,2*H),Hidden:true)
     ];
     public const int Cols=9,Rows=6,W=110,H=96,Left=17,Top=12;
     public static Rectangle Cells(int x,int y,int w,int h)=>new(Left+x*W,Top+y*H,w*W,h*H);
@@ -44,9 +44,9 @@ static class PanelLayout {
         Cells(0,0,3,2),Cells(0,2,3,2),Cells(0,4,3,1),
         Cells(3,0,2,1),Cells(5,0,2,1),Cells(7,0,2,1),
         Cells(0,5,3,1),Cells(3,5,6,1),Cells(3,4,1,1),Cells(4,4,1,1),Cells(5,4,1,1),Cells(6,4,1,1),Cells(7,3,2,2),Cells(7,3,2,2),..Enumerable.Repeat(Cells(3,4,1,1),Balance-Extra),
-        Cells(3,1,3,2),Cells(0,0,3,2),Cells(3,1,3,2)];
+        Cells(3,1,3,2),Cells(0,0,3,2),Cells(3,1,3,2),Cells(6,1,2,2)];
     public static readonly Part[] Defaults=Templates.Select((p,i)=>p with{Area=Initial[i]}).ToArray();
-    public static readonly Size[] Min=[new(W,H),new(2*W,H),new(2*W,H),new(W,H),new(W,H),new(W,H),new(2*W,H),new(3*W,H),new(W,H),new(W,H),new(W,H),new(W,H),new(W,H),new(W,H),..Enumerable.Repeat(new Size(W,H),Balance-Extra),new(2*W,H),new(2*W,H),new(3*W,H)];
+    public static readonly Size[] Min=[new(W,H),new(2*W,H),new(2*W,H),new(W,H),new(W,H),new(W,H),new(2*W,H),new(3*W,H),new(W,H),new(W,H),new(W,H),new(W,H),new(W,H),new(W,H),..Enumerable.Repeat(new Size(W,H),Balance-Extra),new(2*W,H),new(2*W,H),new(3*W,H),new(W,H)];
     public static void Guides(Graphics g){
         using var line=new Pen(Color.FromArgb(65,Art.Soft),1);
         for(int y=0;y<Rows;y++)for(int x=0;x<Cols;x++)
@@ -74,7 +74,7 @@ static class PanelLayout {
         for(int i=0;i<parts.Length;i++){
             var p=parts[i];
             if(i>=Extra&&p is {Hidden:true})continue;
-            if(p==null||p.Design is <0 or >2||p.Asset==null||p.FontPercent is <75 or >115||p.Picture==null||p.Radius is <0 or >48||i==Reserved&&!p.Hidden||i==Profiles&&p.Hidden||
+            if(p==null||p.Design is <0 or >2||p.Asset==null||p.FontPercent is <75 or >115||p.Picture==null||p.Radius is <0 or >48||p.Work is <1 or >180||p.Rest is <1 or >60||i==Reserved&&!p.Hidden||i==Profiles&&p.Hidden||
                 new[]{p.Fill,p.Ink,p.Accent}.Any(s=>s==null||s.Length!=7||s[0]!='#'||!s.Skip(1).All(Uri.IsHexDigit)))return "위젯 설정을 확인하세요.";
             var r=p.Area;
             if(i<Buttons&&p.Interaction!=null&&(!Repeatable(i)||!p.Interaction.Valid))return "버튼 설정을 확인하세요.";

@@ -3,7 +3,7 @@ partial class Editor {
     sealed class WidgetList:Control {
         const int TopRow=60,RowHeight=36;
         readonly Editor host;
-        static readonly int[] Glyphs=[0xE823,0xE706,0xE81C,0xE787,0xE8D6,0xE767,0xE9E9,0xE950,0xE7F4,0xE977,0xE9D9,0xE91B,0xE8A7,0xE80F];
+        static readonly int[] Glyphs=[0xE823,0xE706,0xE81C,0xE787,0xE916,0xE8D6,0xE767,0xE9E9,0xE950,0xE7F4,0xE977,0xE9D9,0xE91B,0xE8A7,0xE80F];
         static readonly int[] Entries=[..PanelLayout.Gallery,PanelLayout.Buttons];
         // These entries add a new item each time instead of moving the existing one.
         static bool Repeats(int id)=>PanelLayout.Repeatable(id)||id==PanelLayout.Buttons;

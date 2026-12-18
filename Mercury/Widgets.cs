@@ -40,6 +40,7 @@ sealed partial class Widgets:IDisposable {
     }
     public void Start(){tick.Start();Refresh();}
     async void Refresh(){
+        Focus.Poll();
         if(busy||closed)return;
         busy=true;
         try{
@@ -106,6 +107,7 @@ sealed partial class Widgets:IDisposable {
             Art.Box(g,box,part.Radius,part.Background,id>=PanelLayout.Cpu&&Details==id-PanelLayout.Cpu?part.Highlight:null);
         if(id==PanelLayout.Balance){Balance(g,part,w,h);return;}
         if(id==PanelLayout.Mixer){Mixer(g,part,w,h);return;}
+        if(id==PanelLayout.Focus){Timer(g,part,w,h);return;}
         if(id==PanelLayout.Dial){Dial(g,part,w,h,DateTime.Now);return;}
         if(id==PanelLayout.Calendar){Calendar(g,part,w,h,DateTime.Now);return;}
         if(id>=PanelLayout.Cpu){

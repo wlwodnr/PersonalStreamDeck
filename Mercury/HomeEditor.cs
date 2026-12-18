@@ -106,7 +106,7 @@ sealed class HomeEditor {
         }
         if(new Rectangle(790,540,70,56).Contains(p)){
             var style=PanelLayout.Defaults[selected];
-            Replace(style with{Area=Item.Area,Picture=Item.Picture,Asset=Item.Asset,Caption=Item.Caption,Hidden=false});
+            Replace(style with{Area=Item.Area,Picture=Item.Picture,Asset=Item.Asset,Caption=Item.Caption,Work=Item.Work,Rest=Item.Rest,Hidden=false});
         }
     }
     static void Button(Graphics g,Rectangle area,string label,bool primary=false,bool enabled=true){
