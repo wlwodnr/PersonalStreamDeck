@@ -106,6 +106,13 @@ static class Art {
         }
         return Png(bmp);
     }
+    public static string Jpeg(Image image){
+        using var ms=new MemoryStream();
+        using var options=new System.Drawing.Imaging.EncoderParameters(1);
+        options.Param[0]=new(System.Drawing.Imaging.Encoder.Quality,90L);
+        image.Save(ms,System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders().First(c=>c.MimeType=="image/jpeg"),options);
+        return Convert.ToBase64String(ms.ToArray());
+    }
     public static string Png(Image image){
         using var ms=new MemoryStream();
         image.Save(ms,System.Drawing.Imaging.ImageFormat.Png);

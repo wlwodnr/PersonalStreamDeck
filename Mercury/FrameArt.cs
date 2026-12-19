@@ -2,6 +2,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Security.Cryptography;
 
+// A photo or GIF in a frame.
 sealed class FrameArt:IDisposable {
     static string Folder=>Path.Combine(Deck.Folder,"Frames");
     readonly MemoryStream bytes;
@@ -11,6 +12,7 @@ sealed class FrameArt:IDisposable {
     int frame;
     internal bool Animated=>ends.Length>1;
     internal int Index=>frame;
+    internal Image Picture=>image;
     FrameArt(byte[] data){
         bytes=new MemoryStream(data,false);
         image=Image.FromStream(bytes);
@@ -54,6 +56,39 @@ sealed class FrameArt:IDisposable {
         frame=next;return true;
     }
     public bool Tick()=>Advance(Environment.TickCount64-start);
+
+    // Where the picture goes: its scale, its offset along its own sides, and how far it can move before a gap appears.
+    internal readonly record struct Placement(float Scale,float X,float Y,float Angle,float RoomX,float RoomY);
+    internal static Placement Place(SizeF picture,SizeF area,Part part,bool cover){
+        double a=part.Angle*Math.PI/180,c=Math.Abs(Math.Cos(a)),s=Math.Abs(Math.Sin(a));
+        // Size of the area as seen from the rotated picture.
+        double w=area.Width*c+area.Height*s,h=area.Width*s+area.Height*c;
+        double scale=cover?Math.Max(w/picture.Width,h/picture.Height):
+            Math.Min(area.Width/(picture.Width*c+picture.Height*s),area.Height/(picture.Width*s+picture.Height*c));
+        scale*=part.Zoom/100d;
+        double rx=Math.Max(0,(picture.Width*scale-w)/2),ry=Math.Max(0,(picture.Height*scale-h)/2);
+        return new((float)scale,(float)(rx*part.PanX/1000),(float)(ry*part.PanY/1000),part.Angle,(float)rx,(float)ry);
+    }
+    internal static void DrawPlaced(Graphics g,RectangleF area,Placement at,Image image){
+        var state=g.Save();
+        g.PixelOffsetMode=PixelOffsetMode.Half;
+        g.TranslateTransform(area.X+area.Width/2,area.Y+area.Height/2);g.RotateTransform(at.Angle);
+        // Half a pixel more on each side hides the soft edge that scaling leaves.
+        float w=image.Width*at.Scale+1,h=image.Height*at.Scale+1;
+        g.DrawImage(image,at.X-w/2,at.Y-h/2,w,h);
+        g.Restore(state);
+    }
+    internal static void DrawImage(Graphics g,Rectangle box,Part part,Image image){
+        Art.Box(g,box,part.Radius,part.Background);
+        int pad=part.Design==2?Math.Max(5,Math.Min(box.Width,box.Height)/16):0;
+        var area=Rectangle.Inflate(box,-pad,-pad);
+        using var mask=Art.Shape(area,Math.Max(0,part.Radius-pad));
+        var state=g.Save();g.SetClip(mask,CombineMode.Intersect);
+        DrawPlaced(g,area,Place(image.Size,area.Size,part,part.Design!=1),image);
+        g.Restore(state);
+        if(pad>0){using var pen=new Pen(part.Highlight,2);g.DrawPath(pen,mask);}
+    }
+
     // A still photo is resampled once per size and style. GIF frames change, so they are drawn directly.
     Bitmap? still;
     (Size,Part)? stillKey;
@@ -68,23 +103,19 @@ sealed class FrameArt:IDisposable {
         }
         g.DrawImage(still,box.X,box.Y,box.Width,box.Height);
     }
-    internal static void DrawImage(Graphics g,Rectangle box,Part part,Image image){
-        Art.Box(g,box,part.Radius,part.Background);
-        int pad=part.Design==2?Math.Max(5,Math.Min(box.Width,box.Height)/16):0;
-        var area=Rectangle.Inflate(box,-pad,-pad);
-        using var mask=Art.Shape(area,Math.Max(0,part.Radius-pad));
-        var state=g.Save();g.SetClip(mask,CombineMode.Intersect);
-        float x=(float)area.Width/image.Width,y=(float)area.Height/image.Height;
-        float scale=part.Design==1?Math.Min(x,y):Math.Max(x,y);
-        float w=image.Width*scale,h=image.Height*scale;
-        g.DrawImage(image,(box.Width-w)/2,(box.Height-h)/2,w,h);
-        g.Restore(state);
-        if(pad>0){using var pen=new Pen(part.Highlight,2);g.DrawPath(pen,mask);}
+    // A copy in the pixel format that GDI+ draws fastest.
+    internal static Bitmap Shrink(Image source,int longest){
+        double ratio=Math.Min(1,(double)longest/Math.Max(source.Width,source.Height));
+        var copy=new Bitmap(Math.Max(1,(int)(source.Width*ratio)),Math.Max(1,(int)(source.Height*ratio)),PixelFormat.Format32bppPArgb);
+        using var g=Graphics.FromImage(copy);
+        Art.Quality(g);g.PixelOffsetMode=PixelOffsetMode.Half;g.DrawImage(source,0,0,copy.Width,copy.Height);
+        return copy;
     }
     public void Dispose(){still?.Dispose();image.Dispose();bytes.Dispose();}
 }
 
 sealed partial class Widgets {
+    internal Image DefaultPhoto=>background;
     readonly Dictionary<int,(string Asset,FrameArt? Image)> photos=new();
     readonly System.Windows.Forms.Timer animation=new(){Interval=32};
     internal event Action? FrameChanged;

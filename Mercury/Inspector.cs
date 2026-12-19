@@ -1,6 +1,6 @@
 // The right-hand panel: settings of the selected widget or button.
 partial class Editor {
-    Pill picker=null!,visible=null!,picture=null!,design=null!,fill=null!,ink=null!,accent=null!;
+    Pill adjust=null!,picker=null!,visible=null!,picture=null!,design=null!,fill=null!,ink=null!,accent=null!;
     Pill tileFill=null!,tileInk=null!,paste=null!,installed=null!,browse=null!,folder=null!,browserButton=null!,fetchIcon=null!,clipboard=null!;
     Panel widgetBox=null!,buttonBox=null!,timerBox=null!;
     TextBox caption=null!,target=null!;
@@ -44,6 +44,7 @@ partial class Editor {
             UpdatePart(PanelLayout.Repeatable(id)?d with{Hidden=false,Area=item.Area}:d);
         });
 
+        adjust=Btn(widgetBox,"위치 · 회전 조절",16,322,234,AdjustPhoto);
         timerBox=Put(widgetBox,new Panel{BackColor=Art.Panel},0,322,270,64);
         Lab(timerBox,"집중 (분)",16,0,116,24,14,true);Lab(timerBox,"휴식 (분)",138,0,116,24,14,true);
         fields[6]=Number(timerBox,16,24,1,180,n=>UpdatePart(item with{Work=n}));
@@ -134,6 +135,7 @@ partial class Editor {
             Field(4,item.Radius,0,48);Field(5,item.FontPercent,75,115);
             timerBox.Visible=id==PanelLayout.Focus;Field(6,item.Work,1,180);Field(7,item.Rest,1,60);
             picture.Visible=id==0||frame;picture.Text=frame?"사진 · GIF":"사진 선택";
+            adjust.Visible=frame||ClockPhoto;
             accent.Visible=!picture.Visible;
             design.Visible=PanelLayout.Optional(id);design.Text=Widgets.Styles(id)[item.Design];
             bool gauge=id is >=PanelLayout.Cpu and <=PanelLayout.Ram;
@@ -147,7 +149,7 @@ partial class Editor {
             tile?.Action==2?"아이콘 가져오기를 누르면 사이트 아이콘을 버튼에 넣어요.":
             tile?.Action==3?"입력란을 누르고 원하는 키를 함께 누르세요. 단축키는 작업 중이던 창에 전달돼요.":
             button?"핀 표시가 있는 칸은 옆으로 넘겨도 그대로 있어요. 오른쪽 위 스위치나 마우스 오른쪽 버튼으로 바꿀 수 있어요.":
-            frame?"사진 · GIF를 눌러 파일을 고르세요. 옆 버튼으로 채우기, 맞추기, 액자를 바꿔요.":
+            frame?"사진 · GIF를 눌러 파일을 고르고, 위치 · 회전 조절에서 잘릴 부분을 맞추세요. 옆 버튼으로 채우기, 맞추기, 액자를 바꿔요.":
             id==PanelLayout.Focus?"사용 모드에서 누르면 시작하고 다시 누르면 멈춰요. 길게 누르면 시작 전에는 시간을 바꾸고, 시작한 뒤에는 처음으로 되돌려요.":
             id==PanelLayout.Mixer?"사용 모드에서 막대를 밀어 앱 음량을 바꾸고, 앱 이름을 누르면 그 앱만 음소거해요.":
             id==PanelLayout.Balance?"패널에서 누를 때마다 CPU, GPU, RAM 순서로 바뀌어요. 디자인 버튼으로 처음 보일 항목을 골라요.":
@@ -210,9 +212,11 @@ partial class Editor {
     void ImportPhoto(){
         bool frame=PanelLayout.Repeatable(id);
         OpenImage(frame?"사진 또는 GIF|*.gif;*.avif;*.png;*.jpg;*.jpeg;*.bmp":"시계 배경|*.avif;*.png;*.jpg;*.jpeg;*.bmp",file=>{
-            if(frame){UpdatePart(item with{Caption=Path.GetFileName(file),Asset=FrameArt.Import(file)});return;}
+            if(frame){UpdatePart(item with{Caption=Path.GetFileName(file),Asset=FrameArt.Import(file),Zoom=100,PanX=0,PanY=0,Angle=0});return;}
             using var image=PictureLoader.Load(file);
-            UpdatePart(item with{Picture=Art.Thumbnail(image,320,262,cover:true),Plain=false});
+            // Keep the whole photo, so the visible part can still be chosen later.
+            using var copy=FrameArt.Shrink(image,1000);
+            UpdatePart(item with{Picture=Art.Jpeg(copy),Plain=false,Zoom=100,PanX=0,PanY=0,Angle=0});
         });
     }
     void OpenImage(string filter,Action<string> apply){

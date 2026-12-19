@@ -1,6 +1,6 @@
 using System.Drawing.Drawing2D;
 
-record Part(Rectangle Area,string Fill="#1E1E2A",string Ink="#EDEDF3",string Accent="#9CB4E8",int Radius=12,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture="",int Design=0,string Asset="",Tile? Interaction=null,string Caption="",int Work=25,int Rest=5){
+record Part(Rectangle Area,string Fill="#1E1E2A",string Ink="#EDEDF3",string Accent="#9CB4E8",int Radius=12,bool Hidden=false,bool Plain=false,int FontPercent=100,string Picture="",int Design=0,string Asset="",Tile? Interaction=null,string Caption="",int Work=25,int Rest=5,int Zoom=100,int PanX=0,int PanY=0,int Angle=0){
     public int Font(int size)=>(int)Math.Round(size*FontPercent/100d);
     public Color Text=>Art.C(Ink);
     public Color Highlight=>Art.C(Accent);
@@ -74,7 +74,7 @@ static class PanelLayout {
         for(int i=0;i<parts.Length;i++){
             var p=parts[i];
             if(i>=Extra&&p is {Hidden:true})continue;
-            if(p==null||p.Design is <0 or >2||p.Asset==null||p.FontPercent is <75 or >115||p.Picture==null||p.Radius is <0 or >48||p.Work is <1 or >180||p.Rest is <1 or >60||i==Reserved&&!p.Hidden||i==Profiles&&p.Hidden||
+            if(p==null||p.Design is <0 or >2||p.Asset==null||p.FontPercent is <75 or >115||p.Picture==null||p.Radius is <0 or >48||p.Work is <1 or >180||p.Rest is <1 or >60||p.Zoom is <100 or >400||p.PanX is <-1000 or >1000||p.PanY is <-1000 or >1000||p.Angle is <0 or >359||i==Reserved&&!p.Hidden||i==Profiles&&p.Hidden||
                 new[]{p.Fill,p.Ink,p.Accent}.Any(s=>s==null||s.Length!=7||s[0]!='#'||!s.Skip(1).All(Uri.IsHexDigit)))return "위젯 설정을 확인하세요.";
             var r=p.Area;
             if(i<Buttons&&p.Interaction!=null&&(!Repeatable(i)||!p.Interaction.Valid))return "버튼 설정을 확인하세요.";

@@ -63,22 +63,22 @@ sealed partial class Widgets:IDisposable {
     }
     internal int? ReadVolume()=>audio.Refresh()?audio.Percent:null;
     // The clock repaints every second. Render the cropped, rounded and shaded photo once per size.
-    (Bitmap Source,int W,int H,int Radius,Bitmap Face)? face;
-    Bitmap ClockFace(Bitmap image,int w,int h,int radius){
-        if(face is {} f&&ReferenceEquals(f.Source,image)&&f.W==w&&f.H==h&&f.Radius==radius)return f.Face;
+    (Bitmap Source,Part Style,Bitmap Face)? face;
+    Bitmap ClockFace(Bitmap image,int w,int h,Part part){
+        var style=new Part(new(0,0,w,h),Radius:part.Radius,Zoom:part.Zoom,PanX:part.PanX,PanY:part.PanY,Angle:part.Angle);
+        if(face is {} f&&ReferenceEquals(f.Source,image)&&f.Style==style)return f.Face;
         face?.Face.Dispose();
         var bmp=new Bitmap(Math.Max(1,w),Math.Max(1,h));
         using(var g=Graphics.FromImage(bmp)){
             Art.Quality(g);
-            using var brush=new TextureBrush(image);
-            float zoom=Math.Max((float)w/image.Width,(float)h/image.Height);
-            brush.TranslateTransform((w-image.Width*zoom)/2,(h-image.Height*zoom)/2);
-            brush.ScaleTransform(zoom,zoom);
-            using var path=Art.Shape(new Rectangle(0,0,w,h),radius);
+            using var photo=new Bitmap(bmp.Width,bmp.Height);
+            using(var p=Graphics.FromImage(photo)){Art.Quality(p);FrameArt.DrawPlaced(p,style.Area,FrameArt.Place(image.Size,style.Area.Size,style,true),image);}
+            using var brush=new TextureBrush(photo);
+            using var path=Art.Shape(style.Area,part.Radius);
             g.FillPath(brush,path);
             using var shade=new SolidBrush(Color.FromArgb(52,10,8,25));g.FillPath(shade,path);
         }
-        face=(image,w,h,radius,bmp);
+        face=(image,style,bmp);
         return bmp;
     }
     public bool Volume(int? value){
@@ -102,7 +102,7 @@ sealed partial class Widgets:IDisposable {
                 try{image=Art.DecodeImage(part.Picture);}
                 catch(Exception ex) when(ex is FormatException or ArgumentException){image=background;}
             }
-            g.DrawImage(ClockFace(image,w,h,part.Radius),0,0,w,h);
+            g.DrawImage(ClockFace(image,w,h,part),0,0,w,h);
         }else if(id<PanelLayout.Cpu||!part.Plain||Details==id-PanelLayout.Cpu)
             Art.Box(g,box,part.Radius,part.Background,id>=PanelLayout.Cpu&&Details==id-PanelLayout.Cpu?part.Highlight:null);
         if(id==PanelLayout.Balance){Balance(g,part,w,h);return;}
