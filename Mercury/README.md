@@ -104,7 +104,7 @@ Windows용 .NET 9 데스크톱 런타임을 사용한다. `output/MercuryDeck.ex
 
 ## 개발
 
-Mercury 폴더에서 `dotnet publish Mercury.csproj -c Release -o output`으로 빌드한다. `output/MercuryDeck.exe --check`는 별도 Checks 폴더에 테스트용 데이터와 화면 캡처를 만든다. Preview.ps1은 초기 시안 비교용이며 실행할 필요가 없다.
+Mercury Deck을 종료하고 `build.bat`을 실행하면 `output`에 빌드한다. `output/Data`의 설정과 사진은 그대로 남는다. 직접 실행하려면 Mercury 폴더에서 `dotnet publish Mercury.csproj -c Release -o output`을 쓴다. `output/MercuryDeck.exe --check`는 별도 Checks 폴더에 테스트용 데이터와 화면 캡처를 만든다. Preview.ps1은 초기 시안 비교용이며 실행할 필요가 없다.
 
 ## 서체
 
