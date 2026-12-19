@@ -166,8 +166,8 @@ partial class DisplayView:IDisposable {
         return id is not (PanelLayout.Volume or PanelLayout.Ram or PanelLayout.Focus);
     }
     internal Part[] Compose()=>PanelLayout.Compose(Data.Layout,Data.Profiles[Current]);
-    internal string? LayoutError(Part[] parts)=>PanelLayout.Error(parts)??PanelLayout.Conflict(Data,Current,parts);
-    internal bool Pinned(int id)=>id<PanelLayout.Buttons&&!Data.Profiles[Current].Own.ContainsKey(id);
+    internal string? LayoutError(Part[] parts,bool pin=false)=>PanelLayout.Error(parts)??PanelLayout.Conflict(Data,Current,parts,pin);
+    internal bool Pinned(int id)=>id<PanelLayout.Buttons&&!Data.Profiles[Current].Own.ContainsKey(id)&&(!Data.Layout[id].Hidden||Draft?[id].Interaction!=null);
     // A new item needs an ID that no other profile shows.
     internal int Allocate(Part[] parts,int template)=>PanelLayout.Allocate(parts.Select((p,i)=>
         i<PanelLayout.Buttons&&p.Hidden&&Data.Profiles.Any(x=>x.Own.TryGetValue(i,out var own)&&!own.Hidden)?p with{Hidden=false}:p).ToArray(),template);

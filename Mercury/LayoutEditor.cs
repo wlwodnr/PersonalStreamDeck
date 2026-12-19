@@ -15,10 +15,10 @@ partial class Editor {
     }
     internal void SelectPart(int n){id=n;spent=-1;typing=null;display.Draft=null;RefreshPreview();}
     // Invalid layouts are never stored, so the deck can be saved at any time.
-    bool Set(Part[] parts,Control? field=null){
+    bool Set(Part[] parts,Control? field=null,bool pin=false){
         if(parts.SequenceEqual(Parts)){display.Draft=null;RefreshPreview(field);return true;}
-        if(display.LayoutError(parts) is string error){display.Draft=null;RefreshPreview();Note(error,true);return false;}
-        Change(()=>PanelLayout.Store(data,display.Current,parts),field);
+        if(display.LayoutError(parts,pin) is string error){display.Draft=null;RefreshPreview();Note(error,true);return false;}
+        Change(()=>PanelLayout.Store(data,display.Current,parts,pin),field);
         return true;
     }
     // Pinned items stay in place in every profile. Unpinned ones belong to the profile on screen.
@@ -147,7 +147,8 @@ partial class Editor {
         }
         display.FitButtons(p);
         id=n==0?8:n==1?12:0;
-        Set(p);
+        // An example replaces shared widgets, so what it adds is shared too.
+        Set(p,pin:true);
     }
     void OpenChoices(){
         choices.Items.Clear();

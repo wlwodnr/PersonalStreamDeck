@@ -268,6 +268,22 @@ static class Program {
         Click(editor,"작업");editor.ToggleWidget(PanelLayout.Clock);
         editor.UpdatePart(editor.Parts[0] with{Design=2});
         Check(At(2,0) is {Hidden:false,Design:2}&&At(0,0).Design==0&&At(1,0).Hidden);
+        // A new widget belongs to the profile on screen until it is pinned. A pinned button is shared at once.
+        string filled=view.Data.Encode();
+        Click(editor,"기본");editor.ToggleWidget(PanelLayout.Calendar);
+        Check(!view.Pinned(PanelLayout.Calendar)&&!At(0,PanelLayout.Calendar).Hidden&&At(1,PanelLayout.Calendar).Hidden&&At(2,PanelLayout.Calendar).Hidden);
+        Check(view.Data.Layout[PanelLayout.Calendar].Hidden&&Deck.Decode(view.Data.Encode()).Encode()==view.Data.Encode());
+        editor.TogglePin(PanelLayout.Calendar);Check(view.Pinned(PanelLayout.Calendar)&&At(1,PanelLayout.Calendar)==At(0,PanelLayout.Calendar));
+        Restore(filled);
+        Check(PanelLayout.Create(PanelLayout.Extra,PanelLayout.Extra) is var shared);
+        Part[] withButton=[..editor.Parts];int pinned=view.Allocate(withButton,PanelLayout.Extra);
+        for(int k=PanelLayout.Buttons;k<withButton.Length;k++)if(!withButton[k].Hidden){
+            withButton[pinned]=shared with{Area=withButton[k].Area,Hidden=false};break;
+        }
+        view.FitButtons(withButton);PanelLayout.Store(view.Data,0,withButton);editor.Sync();
+        Check(view.Pinned(pinned)&&!At(1,pinned).Hidden);
+        Restore(filled);
+        Restore(filled);Click(editor,"작업");
         // The media widget is pinned, so it cannot move over another profile's own clock.
         var mediaArea=editor.Parts[1].Area;
         editor.ToggleWidget(PanelLayout.Clock);
@@ -278,7 +294,7 @@ static class Program {
         Check(view.Data.Profiles.All(x=>!x.Own.ContainsKey(0))&&!At(1,0).Hidden&&At(1,0)==At(0,0));
         editor.ToggleWidget(pinnedSlot);
         Check(view.Data.Profiles.All(x=>x.Own.Count==0)&&view.Data.Layout[pinnedSlot].Hidden);
-        for(int undoSteps=0;undoSteps<10;undoSteps++)if(view.Data.Encode()!=plainDeck)Click(editor,"실행 취소");
+        for(int undoSteps=0;undoSteps<20;undoSteps++)if(view.Data.Encode()!=plainDeck)Click(editor,"실행 취소");
         Check(view.Data.Encode()==plainDeck);
         Restore(plainDeck);
         view.Data.Save();
@@ -364,7 +380,9 @@ static class Program {
             foreach(var profile in saved.Profiles){
                 var composed=PanelLayout.Compose(saved.Layout,profile);
                 Check(PanelLayout.Error(composed)==null);
-                Check(composed.Skip(PanelLayout.Buttons).Count(b=>!b.Hidden)==Math.Min(19,profile.Tiles.Count(t=>!t.Empty)));
+                Check(composed.Skip(PanelLayout.Buttons).Count(b=>!b.Hidden)==Math.Min(PanelLayout.FreeCount(composed),profile.Tiles.Count(t=>!t.Empty)));
+                // The photos were dropped into the first profile only.
+                Check(composed[8].Hidden==(profile!=saved.Profiles[0]));
             }
             Drop(8,3,1);
             Check(!editor.Parts[14].Hidden);
@@ -374,7 +392,7 @@ static class Program {
             editor.UpdatePart(editor.Parts[15] with{Interaction=link with{Name="웹사이트"}});
             PanelLayout.Store(saved,0,editor.Parts);
             saved=Deck.Decode(saved.Encode());
-            Check(saved.Layout[14].Asset==animation&&saved.Layout[8].Asset==""&&saved.Layout[15].Interaction?.Target==link.Target);
+            Check(saved.Profiles[0].Own[14].Asset==animation&&saved.Profiles[0].Own[8].Asset==""&&saved.Layout[14].Hidden&&saved.Layout[15].Interaction?.Target==link.Target);
             Snap(editor,"interaction");
             Check(view.Data.Encode()==saved.Encode());
             Pointer(area,"Down",Center(3,1));Pointer(area,"Up",Center(3,1));

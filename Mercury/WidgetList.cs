@@ -22,8 +22,8 @@ partial class Editor {
             Art.Text(g,"위젯 목록",new(8,8,106,44),19,Art.Ink);
             int free=PanelLayout.FreeCells(host.Parts);
             Art.Text(g,$"빈칸 {free}",new(124,8,92,44),14,Art.Soft);
-            Art.Text(g,"고정 버튼은 넘겨도 그대로 있고,",new(6,606,214,24),13,Art.Soft);
-            Art.Text(g,"프로필 버튼은 함께 넘어가요.",new(0,630,226,24),13,Art.Soft);
+            Art.Text(g,"새로 넣으면 이 프로필에만 보여요.",new(6,606,214,24),13,Art.Soft);
+            Art.Text(g,"고정 버튼은 모든 프로필에 보여요.",new(0,630,226,24),13,Art.Soft);
             for(int k=0;k<Entries.Length;k++){
                 int i=Entries[k],y=TopRow+k*RowHeight;
                 var item=Repeats(i)?PanelLayout.Defaults[PanelLayout.Frame]:host.Parts[i];

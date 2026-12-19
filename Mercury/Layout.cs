@@ -142,9 +142,15 @@ static class PanelLayout {
             parts[i]=parts[i] with{Area=Slots[index]};taken[index]=true;
         }
     }
+    // A widget that no profile showed before belongs to the edited profile until the user pins it.
+    // Pinned buttons have their own entry in the widget list and are shared from the start.
+    static bool Fresh(Deck data,int profile,Part[] parts,int i)=>Optional(i)&&data.Layout[i].Hidden&&
+        !data.Profiles[profile].Own.ContainsKey(i)&&parts[i] is {Hidden:false,Interaction:null};
     // Pinned items go to the shared layout, the others stay with the edited profile.
-    public static void Store(Deck data,int profile,Part[] parts){
+    public static void Store(Deck data,int profile,Part[] parts,bool pin=false){
         var me=data.Profiles[profile];
+        if(!pin)for(int i=0;i<Buttons;i++)
+            if(Fresh(data,profile,parts,i))foreach(var p in data.Profiles)p.Own[i]=Removed(i,parts[i]);
         var others=data.Profiles.Where(p=>p!=me).Select(p=>(Profile:p,Parts:Compose(data.Layout,p))).ToArray();
         Part[] shared=[..data.Layout];
         for(int i=0;i<Buttons;i++)
@@ -167,12 +173,13 @@ static class PanelLayout {
             if(!parts[i].Hidden)p.Cells[i-Buttons]=Array.IndexOf(Slots,parts[i].Area);
     }
     // A pinned item must also fit next to the items other profiles keep for themselves.
-    public static string? Conflict(Deck data,int profile,Part[] parts){
+    public static string? Conflict(Deck data,int profile,Part[] parts,bool pin=false){
         for(int k=0;k<data.Profiles.Length;k++){
             var p=data.Profiles[k];
             if(k==profile||p.Own.Count==0)continue;
             var widgets=parts[..Buttons];
             foreach(int i in data.Profiles[profile].Own.Keys)widgets[i]=data.Layout[i];
+            if(!pin)for(int i=0;i<Buttons;i++)if(Fresh(data,profile,parts,i))widgets[i]=data.Layout[i];
             foreach(var own in p.Own)widgets[own.Key]=own.Value;
             if(Error(widgets) is string error)return $"{Deck.Names[k]} 프로필 · {error}";
         }
