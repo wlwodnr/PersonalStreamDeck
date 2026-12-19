@@ -20,7 +20,7 @@ record Tile {
     // Kept from an older, smaller grid. Not on screen until the user brings it back.
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Stored {get;set;}
-    public bool Valid=>Icon>=0&&Icon<Labels.Length&&Action is >=0 and <=3&&Style is >=0 and <=2&&Size is >=12 and <=28&&Radius is >=0 and <=36;
+    public bool Valid=>Icon>=0&&Icon<Labels.Length&&Action is >=0 and <=4&&Style is >=0 and <=2&&Size is >=12 and <=28&&Radius is >=0 and <=36;
     public bool Empty => Name=="" && Icon==0 && Image=="" && Action==0;
     public static readonly string[] Labels="없음 브라우저 탐색기 터미널 캡처 채팅 게임 마이크 잠금 메모 계산기 설정 녹화 복사 붙여넣기 실행취소 저장 메일 달력 사진 검색 밝기 음소거 타이머 전원 음악 재생 정지 즐겨찾기 홈 다운로드 추가 편집 삭제".Split();
     public static readonly int[] Glyphs={0,0xE774,0xE8B7,0xE756,0xE722,0xE8BD,0xE7FC,0xE720,0xE72E,0xE70B,0xE8EF,0xE713,0xE7C8,0xE8C8,0xE77F,0xE7A7,0xE74E,0xE715,0xE787,0xEB9F,0xE721,0xE706,0xE74F,0xE916,0xE7E8,0xE8D6,0xE768,0xE71A,0xE734,0xE80F,0xE896,0xE710,0xE70F,0xE74D};
@@ -148,6 +148,21 @@ static class Actions {
         }
         return keys.Select(k=>Event(k,false)).Concat(keys.AsEnumerable().Reverse().Select(k=>Event(k,true))).ToArray();
     }
+    internal const int TextLimit=2000;
+    // Characters are sent as they are, so the keyboard layout and the Korean input mode do not matter.
+    internal static Input[] BuildText(string text){
+        var list=new List<Input>();
+        void Press(ushort code,ushort scan,uint flags){
+            foreach(uint up in new[]{0u,2u})list.Add(new Input{Type=1,Data=new Payload{Key=new KeyData{Code=code,Scan=scan,Flags=flags|up}}});
+        }
+        foreach(char c in text)switch(c){
+            case '\r':break;
+            case '\n':Press((ushort)Keys.Enter,0,0);break;
+            case '\t':Press((ushort)Keys.Tab,0,0);break;
+            default:Press(0,c,4);break;
+        }
+        return list.ToArray();
+    }
     public static string? Validate(Tile t){
         switch(t.Action){
             case 1 when AppCatalog.IsApp(t.Target) && t.Target.Length>AppCatalog.Prefix.Length:return null;
@@ -156,6 +171,8 @@ static class Actions {
             case 2 when !Uri.TryCreate(t.Target,UriKind.Absolute,out var u)|| u.Scheme is not ("http" or "https"): return "http:// 또는 https:// 주소를 입력하세요.";
             case 2 when t.Browser!=""&&!WebButtons.Usable(t.Browser):return "브라우저 경로를 다시 선택하세요.";
             case 3 when (t.Shortcut & Keys.KeyCode)==Keys.None:return "단축키를 지정하세요.";
+            case 4 when t.Target.Length==0:return "입력할 텍스트를 적어 주세요.";
+            case 4 when t.Target.Length>TextLimit:return $"텍스트는 {TextLimit:N0}자까지 넣을 수 있어요.";
         }
         return null;
     }
@@ -167,10 +184,10 @@ static class Actions {
             AppCatalog.Read(t.Target[AppCatalog.Prefix.Length..]);
         }else if(t.Action==2){
             Process.Start(WebButtons.Launch(t))?.Dispose();
-        }else if(t.Action==3){
-            var inputs=BuildShortcut(t);
+        }else if(t.Action is 3 or 4){
+            var inputs=t.Action==3?BuildShortcut(t):BuildText(t.Target);
             if(SendInput((uint)inputs.Length,inputs,Marshal.SizeOf<Input>())!=inputs.Length)
-                return "단축키를 전달하지 못했어요. 대상 창의 권한을 확인하세요.";
+                return "입력을 전달하지 못했어요. 대상 창의 권한을 확인하세요.";
         }else Process.Start(new ProcessStartInfo(t.Target){UseShellExecute=true})?.Dispose();
         return t.Name;
     }

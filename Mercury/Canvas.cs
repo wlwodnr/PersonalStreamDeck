@@ -298,7 +298,7 @@ partial class DisplayView:IDisposable {
         if(widgets.Details>=0||maxTravel>32)return false;
         var parts=Compose();
         int i=PanelLayout.Hit(parts,start);
-        return i>=0&&PanelLayout.Hit(parts,end)==i&&parts[i].Interaction?.Action==3;
+        return i>=0&&PanelLayout.Hit(parts,end)==i&&parts[i].Interaction?.Action is 3 or 4;
     }
     void Release(Point point){
         var a=origin!.Value;
@@ -396,7 +396,7 @@ partial class DisplayView:IDisposable {
     void RunButton(int index,Tile tile){
         if(tile.Empty)return;
         pressed=index;
-        if(!Editing&&tile.Action==3){
+        if(!Editing&&tile.Action is 3 or 4){
             shortcuts.Enqueue(tile,target);
             Animate(200);
             return;

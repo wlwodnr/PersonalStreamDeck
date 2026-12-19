@@ -82,14 +82,16 @@ sealed class Toggle:CheckBox {
 // A rounded text field around a borderless text box.
 sealed class TextField:Panel {
     public readonly TextBox Box=new(){BorderStyle=BorderStyle.None,BackColor=Art.Control,ForeColor=Art.Ink};
-    public TextField(){
+    public TextField(bool lines=false){
+        if(lines)Box.Multiline=Box.AcceptsReturn=true;
         DoubleBuffered=true;ResizeRedraw=true;Cursor=Cursors.IBeam;Controls.Add(Box);
         Box.GotFocus+=(_,_)=>Invalidate();Box.LostFocus+=(_,_)=>Invalidate();
         Click+=(_,_)=>Box.Focus();
     }
     protected override void OnLayout(LayoutEventArgs e){
         base.OnLayout(e);
-        Box.SetBounds(12,(Height-Box.Height)/2,Math.Max(1,Width-24),Box.Height);
+        if(Box.Multiline)Box.SetBounds(12,9,Math.Max(1,Width-20),Math.Max(1,Height-18));
+        else Box.SetBounds(12,(Height-Box.Height)/2,Math.Max(1,Width-24),Box.Height);
     }
     protected override void OnPaint(PaintEventArgs e){
         Art.Quality(e.Graphics);e.Graphics.Clear(Parent!.BackColor);

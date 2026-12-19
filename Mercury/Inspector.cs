@@ -3,7 +3,7 @@ partial class Editor {
     Pill adjust=null!,picker=null!,visible=null!,picture=null!,design=null!,fill=null!,ink=null!,accent=null!;
     Pill tileFill=null!,tileInk=null!,paste=null!,installed=null!,browse=null!,folder=null!,browserButton=null!,fetchIcon=null!,clipboard=null!;
     Panel widgetBox=null!,buttonBox=null!,timerBox=null!;
-    TextBox caption=null!,target=null!;
+    TextBox caption=null!,target=null!,message=null!;
     Toggle plain=null!,winKey=null!,pin=null!;
     Dropdown icons=null!,style=null!,action=null!;
     Stepper tileSize=null!,tileRadius=null!;
@@ -61,7 +61,8 @@ partial class Editor {
         tileRadius=Number(buttonBox,16,148,0,36,n=>EditTile(t=>t.Radius=n));
         tileSize=Number(buttonBox,138,148,12,28,n=>EditTile(t=>t.Size=n));
         Lab(buttonBox,"실행 동작",16,186,238,24,14,true);
-        action=List(buttonBox,16,210,234,["동작 없음","프로그램 · 파일 · 폴더","웹사이트","단축키"],i=>EditTile(t=>{
+        action=List(buttonBox,16,210,234,["동작 없음","프로그램 · 파일 · 폴더","웹사이트","단축키","텍스트 입력"],i=>EditTile(t=>{
+            if(i==t.Action)return;
             t.Action=i;t.Browser=t.Target=t.AppName="";t.Shortcut=Keys.None;t.Win=false;
         }));
         target=Input(buttonBox,16,250,234);
@@ -83,6 +84,8 @@ partial class Editor {
         winKey=Put(buttonBox,new Toggle{Text="Win 키 포함"},16,288,234,38);
         winKey.CheckedChanged+=(_,_)=>{if(!loading)EditTile(t=>t.Win=winKey.Checked);};
         clipboard=Btn(buttonBox,"클립보드  Win + V",16,332,234,()=>EditTile(t=>{t.Win=true;t.Shortcut=Keys.V;}));
+        message=Put(buttonBox,new TextField(true),16,250,234,122).Box;message.MaxLength=Actions.TextLimit;
+        message.TextChanged+=(_,_)=>{if(!loading&&key is {Action:4})EditTile(t=>t.Target=message.Text,message);};
         Btn(buttonBox,"버튼 복사",16,384,112,()=>{
             copied=key! with{};RefreshPreview();Note("복사했어요. 다른 버튼에 붙여넣거나 위젯 목록의 프로필 버튼 ＋로 추가하세요.");
         });
@@ -120,7 +123,9 @@ partial class Editor {
             icons.SelectedIndex=tile.Icon;icons.Invalidate();style.SelectedIndex=tile.Style;action.SelectedIndex=tile.Action;
             tileSize.Value=tile.Size;tileRadius.Value=tile.Radius;
             tileFill.Swatch=Art.C(tile.Fill);tileInk.Swatch=Art.C(tile.Ink);tileFill.Invalidate();tileInk.Invalidate();
-            target.Parent!.Visible=tile.Action!=0;target.ReadOnly=tile.Action==3;
+            target.Parent!.Visible=tile.Action is >=1 and <=3;
+            message.Parent!.Visible=tile.Action==4;Show(message,tile.Action==4?tile.Target:"");
+            target.ReadOnly=tile.Action==3;
             target.PlaceholderText=tile.Action switch{3=>"여기를 누르고 단축키 입력",2=>"https://",_=>"선택하거나 경로 붙여넣기"};
             Show(target,tile.Action==3?Actions.ShortcutText(tile):tile.AppName!=""?tile.AppName:tile.Target);
             installed.Visible=browse.Visible=folder.Visible=tile.Action==1;
@@ -148,6 +153,7 @@ partial class Editor {
         Note(error??(spill?"공간이 부족한 프로필에서는 뒤쪽 버튼이 숨겨져요. 위젯을 줄이면 다시 나타나요.":
             tile?.Action==2?"아이콘 가져오기를 누르면 사이트 아이콘을 버튼에 넣어요.":
             tile?.Action==3?"입력란을 누르고 원하는 키를 함께 누르세요. 단축키는 작업 중이던 창에 전달돼요.":
+            tile?.Action==4?"작업 중이던 창에 그대로 입력돼요. 줄을 바꾸면 Enter 키가 눌려요. 설정 파일에 그대로 저장되니 비밀번호는 넣지 마세요.":
             button?"핀 표시가 있는 칸은 옆으로 넘겨도 그대로 있어요. 오른쪽 위 스위치나 마우스 오른쪽 버튼으로 바꿀 수 있어요.":
             frame?"사진 · 영상을 눌러 파일을 고르고, 위치 · 회전 조절에서 잘릴 부분을 맞추세요. 터치 화면에서 누르면 크게 보이고 영상은 소리도 나와요.":
             id==PanelLayout.Focus?"사용 모드에서 누르면 시작하고 다시 누르면 멈춰요. 길게 누르면 시작 전에는 시간을 바꾸고, 시작한 뒤에는 처음으로 되돌려요.":

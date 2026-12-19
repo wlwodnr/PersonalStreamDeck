@@ -27,7 +27,7 @@ sealed class ShortcutQueue:IDisposable {
     internal void Poll(long now){
         if(!pending.TryPeek(out var item)||now<item.Due||now-lastSent<55)return;
         if(item.Target==IntPtr.Zero||item.Target==panel.Handle||Foreground()!=item.Target){
-            Clear();feedback("작업 창이 바뀌어 단축키를 취소했어요");return;
+            Clear();feedback("작업 창이 바뀌어 입력을 취소했어요");return;
         }
         if(panel.ContactActive||Held(item.Tile.Shortcut&Keys.KeyCode)){
             if(now-item.Due>650){Clear();feedback("마우스 버튼이나 키를 놓고 다시 눌러 주세요");}

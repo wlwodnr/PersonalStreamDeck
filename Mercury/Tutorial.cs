@@ -112,7 +112,7 @@ sealed class Guide {
         }
         Add(PanelLayout.Profiles,"프로필 넘기기","화면을 왼쪽이나 오른쪽으로 밀면 프로필이 바뀌어요.","고정한 칸은 그대로 남고 나머지만 함께 넘어가요.");
         int button=Array.FindLastIndex(parts,p=>!p.Hidden&&p.Interaction!=null);
-        Add(button,"버튼 누르기","짧게 누르면 정해 둔 프로그램, 웹사이트, 단축키가 실행돼요.","할 일은 PC 편집 창에서 정해요.");
+        Add(button,"버튼 누르기","짧게 누르면 정해 둔 프로그램, 단축키, 텍스트 입력 등이 실행돼요.","할 일은 PC 편집 창에서 정해요.");
         Add(PanelLayout.Volume,"음량","막대를 밀면 PC 전체 음량이 바뀌어요.","스피커 그림을 누르면 음소거돼요.");
         Add(PanelLayout.Media,"음악과 영상","재생 중인 곡을 보여 주고 이전, 재생, 다음을 조작해요.");
         Add(Enumerable.Range(0,PanelLayout.Buttons).Where(i=>PanelLayout.Repeatable(i)&&!parts[i].Hidden&&parts[i].Interaction==null).DefaultIfEmpty(-1).First(),
@@ -170,7 +170,7 @@ partial class Editor {
             Add("Mercury Deck 시작하기",["7인치 터치 화면을 나만의 단축 버튼판으로 쓰는 프로그램이에요.","이 창에서 화면을 꾸미고, 사용 모드로 바꾼 뒤 터치해서 써요.","1분이면 다 둘러볼 수 있어요."],[]);
             Add("터치 화면 미리보기",["여기 보이는 그대로 터치 화면에 나와요.","누르면 선택되고, 끌면 자리를 옮겨요.","위젯은 오른쪽 아래 점을 끌어 크기를 바꿔요."],[host.canvas],()=>Select(p=>p.Interaction==null));
             Add("위젯과 버튼 추가하기",["＋를 누르면 빈칸에 들어가고, −를 누르면 빠져요.","원하는 자리로 끌어다 놓아도 돼요.","빈칸이 없으면 다른 위젯을 먼저 빼거나 줄여 주세요."],[host.library]);
-            Add("버튼이 할 일 정하기",["버튼을 선택하면 여기에 설정이 나와요.","실행 동작에서 프로그램, 웹사이트, 단축키 중 하나를 골라요.","이름과 아이콘, 색도 여기서 바꿔요."],[side],()=>Select(p=>p.Interaction!=null));
+            Add("버튼이 할 일 정하기",["버튼을 선택하면 여기에 설정이 나와요.","실행 동작에서 프로그램, 단축키, 텍스트 입력 등을 골라요.","이름과 아이콘, 색도 여기서 바꿔요."],[side],()=>Select(p=>p.Interaction!=null));
             Add("위젯 모양 바꾸기",["위젯을 선택하면 크기와 색을 바꿀 수 있어요.","디자인 이름이 적힌 버튼을 누를 때마다 모양이 바뀌어요."],[host.widgetBox],()=>Select(p=>p.Interaction==null));
             Add("프로필 세 가지",["기본, 게임, 작업마다 버튼을 다르게 둘 수 있어요.","터치 화면에서는 옆으로 밀어서 넘겨요."],[..host.tabs]);
             Add("넘겨도 그대로 둘 칸",["켜면 세 프로필에서 모두 같은 자리에 보여요.","끄면 지금 고른 프로필에만 보여요.","미리보기에 핀이 붙은 칸이 고정된 칸이에요."],[host.pin]);
