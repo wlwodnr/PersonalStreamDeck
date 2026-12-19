@@ -78,7 +78,6 @@ static class PanelLayout {
                 new[]{p.Fill,p.Ink,p.Accent}.Any(s=>s==null||s.Length!=7||s[0]!='#'||!s.Skip(1).All(Uri.IsHexDigit)))return "위젯 설정을 확인하세요.";
             var r=p.Area;
             if(i<Buttons&&p.Interaction!=null&&(!Repeatable(i)||!p.Interaction.Valid))return "버튼 설정을 확인하세요.";
-            if(Repeatable(i)&&(r.Width>3*W||r.Height>3*H))return "프레임은 3 × 3까지 지원해요.";
             if(i>=Buttons&&r.IsEmpty)return "버튼을 놓을 빈칸이 부족해요.";
             if((i>=Buttons||p.Interaction!=null)&&r.Size!=new Size(W,H))return "버튼은 한 칸만 사용해요.";
             if((r.X-Left)%W!=0||(r.Y-Top)%H!=0||r.Width%W!=0||r.Height%H!=0||r.X is <0 or >1024||r.Y is <0 or >600||i<Buttons&&(r.Width<Min[i].Width||r.Height<Min[i].Height)||
@@ -208,8 +207,8 @@ static class PanelLayout {
         Part[] next=[..start];
         int target=Hit(start,p);
         if(scale&&i<Buttons&&start[i].Interaction==null){
-            r.Width=Math.Clamp(r.Width+dx,PanelLayout.Min[i].Width,Math.Min(Repeatable(i)?3*W:1024,1024-Left-r.X));
-            r.Height=Math.Clamp(r.Height+dy,PanelLayout.Min[i].Height,Math.Min(Repeatable(i)?3*H:600,600-Top-r.Y));
+            r.Width=Math.Clamp(r.Width+dx,PanelLayout.Min[i].Width,1024-Left-r.X);
+            r.Height=Math.Clamp(r.Height+dy,PanelLayout.Min[i].Height,600-Top-r.Y);
         }else if(target>=0&&target!=i&&start[target].Area.Size==r.Size){
             next[target]=start[target] with{Area=r};r=start[target].Area;
         }else{

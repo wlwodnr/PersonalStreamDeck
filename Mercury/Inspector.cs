@@ -145,8 +145,8 @@ partial class Editor {
             paste.Enabled=copied!=null;
         }else{
             var min=PanelLayout.Min[id];
-            Field(2,r.Width/PanelLayout.W,min.Width/PanelLayout.W,Math.Min(frame?3:9,PanelLayout.Cols-x));
-            Field(3,r.Height/PanelLayout.H,min.Height/PanelLayout.H,Math.Min(frame?3:6,PanelLayout.Rows-y));
+            Field(2,r.Width/PanelLayout.W,min.Width/PanelLayout.W,PanelLayout.Cols-x);
+            Field(3,r.Height/PanelLayout.H,min.Height/PanelLayout.H,PanelLayout.Rows-y);
             Field(4,item.Radius,0,48);Field(5,item.FontPercent,75,115);
             timerBox.Visible=id==PanelLayout.Focus;Field(6,item.Work,1,180);Field(7,item.Rest,1,60);
             picture.Visible=id==0||frame;picture.Text=frame?"사진 · 영상":"사진 선택";

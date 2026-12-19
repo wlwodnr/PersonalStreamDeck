@@ -299,6 +299,15 @@ static class Program {
         using(var bmp=new Bitmap(editor.Width,editor.Height)){editor.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"full-panel.png"));}
         editor.AddProfileButton();Check(view.Compose().Skip(PanelLayout.Buttons).All(x=>x.Hidden));
         Restore(filled);
+        // A photo can be as large as the free area, by dragging its corner and by typing the size.
+        Part[] single=[..PanelLayout.Defaults.Select((x,i)=>x with{Hidden=i!=PanelLayout.Profiles&&i!=PanelLayout.Frame})];
+        single[PanelLayout.Frame]=single[PanelLayout.Frame] with{Area=PanelLayout.Cells(0,0,1,1)};
+        view.Data=new Deck{Layout=single};editor.Sync();editor.SelectPart(PanelLayout.Frame);
+        Drag(new((17+110-8)*3/4,(12+96-8)*3/4),Center(8,4));
+        Check(editor.Parts[PanelLayout.Frame].Area==PanelLayout.Cells(0,0,9,5)&&Deck.Decode(view.Data.Encode()).Encode()==view.Data.Encode());
+        var sizes=All(editor).OfType<Stepper>().Where(x=>x.Maximum is 9 or 6&&x.Value is 9 or 5).ToArray();
+        Check(sizes.Length>=2);
+        using(var bmp=new Bitmap(editor.Width,editor.Height)){editor.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"large-photo.png"));}
         Restore(filled);Click(editor,"작업");
         // The media widget is pinned, so it cannot move over another profile's own clock.
         var mediaArea=editor.Parts[1].Area;
