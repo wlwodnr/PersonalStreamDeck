@@ -16,6 +16,7 @@ sealed class FrameArt:IDisposable {
     // Null until the first frame of a video is ready.
     internal Image? Picture=>clip!=null?clip.Frame:image;
     internal bool Failed=>clip?.Failed==true;
+    internal bool Sound {get=>clip?.Sound==true;set{if(clip!=null)clip.Sound=value;}}
     internal bool Playing=>clip?.Playing==true;
     internal void Play(bool on)=>clip?.Play(on);
     FrameArt(VideoClip video)=>clip=video;
@@ -103,25 +104,34 @@ sealed class FrameArt:IDisposable {
         g.DrawImage(image,at.X-w/2,at.Y-h/2,w,h);
         g.Restore(state);
     }
-    internal static void DrawImage(Graphics g,Rectangle box,Part part,Image image){
-        Art.Box(g,box,part.Radius,part.Background);
-        int pad=part.Design==2?Math.Max(5,Math.Min(box.Width,box.Height)/16):0;
-        var area=Rectangle.Inflate(box,-pad,-pad);
-        using var mask=Art.Shape(area,Math.Max(0,part.Radius-pad));
+    // p runs from 0, the picture in its cell, to 1, the picture over the whole panel.
+    internal static void DrawGrowing(Graphics g,RectangleF cell,RectangleF full,float p,Part part,Image image){
+        float Mix(float a,float b)=>a+(b-a)*p;
+        float pad=part.Design==2?Math.Max(5,(int)Math.Min(cell.Width,cell.Height)/16):0;
+        var start=Place(image.Size,new SizeF(cell.Width-2*pad,cell.Height-2*pad),part,part.Design!=1);
+        var end=p>0?Place(image.Size,full.Size,part,!part.Plain):start;
+        var at=start with{Scale=Mix(start.Scale,end.Scale),X=Mix(start.X,end.X),Y=Mix(start.Y,end.Y)};
+        var box=new RectangleF(Mix(cell.X,full.X),Mix(cell.Y,full.Y),Mix(cell.Width,full.Width),Mix(cell.Height,full.Height));
+        int radius=(int)Math.Round(part.Radius*(1-p));
+        Art.Box(g,Rectangle.Round(box),radius,Widgets.Mix(part.Background,Art.Night,p));
+        pad*=1-p;
+        var area=RectangleF.Inflate(box,-pad,-pad);
+        using var mask=Art.Shape(Rectangle.Round(area),Math.Max(0,radius-(int)pad));
         var state=g.Save();g.SetClip(mask,CombineMode.Intersect);
-        DrawPlaced(g,area,Place(image.Size,area.Size,part,part.Design!=1),image);
+        DrawPlaced(g,area,at,image);
         g.Restore(state);
-        if(pad>0){using var pen=new Pen(part.Highlight,2);g.DrawPath(pen,mask);}
+        if(pad>=1){using var pen=new Pen(part.Highlight,2);g.DrawPath(pen,mask);}
     }
+    internal static void DrawImage(Graphics g,Rectangle box,Part part,Image image)=>DrawGrowing(g,box,box,0,part,image);
 
     // A still photo is resampled once per size and style. Moving pictures change, so they are drawn directly.
-    Bitmap? still;
+    Bitmap? still,large;
     (Size,Part)? stillKey;
     public void Draw(Graphics g,Rectangle box,Part part){
-        if(clip!=null)clip.Need(Shown(box.Size,part,part.Design!=1));
+        if(clip!=null&&!Large)clip.Need(Shown(box.Size,part,part.Design!=1));
         if(Picture is not Image picture){Art.Box(g,box,part.Radius,part.Background);return;}
         if(Animated||box.Width<1||box.Height<1){DrawImage(g,box,part,picture);return;}
-        var key=(box.Size,part with{Area=Rectangle.Empty,Caption=""});
+        var key=(box.Size,part with{Area=Rectangle.Empty,Caption="",Plain=false});
         if(still==null||stillKey!=key){
             still?.Dispose();
             still=new Bitmap(box.Width,box.Height);
@@ -135,6 +145,14 @@ sealed class FrameArt:IDisposable {
         float scale=Place(clip.Natural,area,part,cover).Scale;
         return new((int)(clip.Natural.Width*scale),(int)(clip.Natural.Height*scale));
     }
+    // While enlarged, small previews elsewhere must not lower the resolution again.
+    internal bool Large {get;set;}
+    internal void Enlarge(Part part){
+        Large=true;
+        if(clip!=null)clip.Need(Shown(new(1024,600),part,!part.Plain));
+        else if(!Animated)large??=Shrink(image!,2048);
+    }
+    internal Image? Enlarged=>large??Picture;
     // A copy in the pixel format that GDI+ draws fastest.
     internal static Bitmap Shrink(Image source,int longest){
         double ratio=Math.Min(1,(double)longest/Math.Max(source.Width,source.Height));
@@ -143,11 +161,10 @@ sealed class FrameArt:IDisposable {
         Art.Quality(g);g.PixelOffsetMode=PixelOffsetMode.Half;g.DrawImage(source,0,0,copy.Width,copy.Height);
         return copy;
     }
-    public void Dispose(){still?.Dispose();clip?.Dispose();image?.Dispose();bytes?.Dispose();}
+    public void Dispose(){still?.Dispose();large?.Dispose();clip?.Dispose();image?.Dispose();bytes?.Dispose();}
 }
 
 sealed partial class Widgets {
-    internal Image DefaultPhoto=>background;
     readonly Dictionary<int,(string Asset,FrameArt? Image)> photos=new();
     readonly System.Windows.Forms.Timer animation=new(){Interval=32};
     internal event Action? FrameChanged;
@@ -161,8 +178,10 @@ sealed partial class Widgets {
             image.Play(visible);
             if(!visible||!image.Tick())continue;
             changed=true;
+            var area=FrameArea(id);
+            if(area.IsEmpty)window.Invalidate();else window.Invalidate(area);
         }
-        if(changed){window.Invalidate();FrameChanged?.Invoke();}
+        if(changed)FrameChanged?.Invoke();
     }
     internal void TrimFrames(Part[] parts,bool preview){
         foreach(var i in photos.Keys.ToArray())if((!preview&&parts[i].Hidden||photos[i].Asset!=parts[i].Asset)&&!FrameNeeded(i,photos[i].Asset)){

@@ -115,6 +115,8 @@ sealed class Guide {
         Add(button,"버튼 누르기","짧게 누르면 정해 둔 프로그램, 웹사이트, 단축키가 실행돼요.","할 일은 PC 편집 창에서 정해요.");
         Add(PanelLayout.Volume,"음량","막대를 밀면 PC 전체 음량이 바뀌어요.","스피커 그림을 누르면 음소거돼요.");
         Add(PanelLayout.Media,"음악과 영상","재생 중인 곡을 보여 주고 이전, 재생, 다음을 조작해요.");
+        Add(Enumerable.Range(0,PanelLayout.Buttons).Where(i=>PanelLayout.Repeatable(i)&&!parts[i].Hidden&&parts[i].Interaction==null).DefaultIfEmpty(-1).First(),
+            "사진 크게 보기","사진이나 영상을 누르면 화면에 꽉 차게 커져요.","커진 영상은 소리도 나와요. 다시 누르면 원래 크기로 돌아가요.");
         int cpu=Enumerable.Range(PanelLayout.Cpu,2).Where(i=>!parts[i].Hidden).DefaultIfEmpty(-1).First();
         Add(cpu,"사용률 그래프","CPU나 GPU를 누르면 최근 60초 그래프가 열려요.","한 번 더 누르면 닫혀요.");
         Add(PanelLayout.Ram,"메모리 정리","RAM을 짧게 누르면 쉬고 있는 앱의 메모리를 정리해요.","0.6초 이상 길게 누르면 그래프가 열려요.");

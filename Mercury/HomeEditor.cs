@@ -101,12 +101,12 @@ sealed class HomeEditor {
         if(Item.Interaction!=null)return;
         if(PanelLayout.Optional(selected)&&Style.Contains(p)){Replace(Item with{Design=(Item.Design+1)%3});return;}
         for(int i=0;i<Colors.Length;i++)if(Chip(i).Contains(p)){
-            Replace(Item with{Fill=Fills[i],Accent=Colors[i],Ink="#FFFFFF",Plain=selected==0});
+            Replace(Item with{Fill=Fills[i],Accent=Colors[i],Ink="#FFFFFF",Plain=selected==0||PanelLayout.Repeatable(selected)&&Item.Plain});
             return;
         }
         if(new Rectangle(790,540,70,56).Contains(p)){
             var style=PanelLayout.Defaults[selected];
-            Replace(style with{Area=Item.Area,Picture=Item.Picture,Asset=Item.Asset,Caption=Item.Caption,Work=Item.Work,Rest=Item.Rest,
+            Replace(style with{Area=Item.Area,Picture=Item.Picture,Asset=Item.Asset,Caption=Item.Caption,Work=Item.Work,Rest=Item.Rest,Plain=PanelLayout.Repeatable(selected)&&Item.Plain,
                 Zoom=Item.Zoom,PanX=Item.PanX,PanY=Item.PanY,Angle=Item.Angle,Hidden=false});
         }
     }

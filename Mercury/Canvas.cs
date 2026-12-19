@@ -149,7 +149,7 @@ static class Art {
     }
 }
 
-class DisplayView:IDisposable {
+partial class DisplayView:IDisposable {
     readonly TouchPanel window=new();
     readonly System.Windows.Forms.Timer hold=new(){Interval=700};
     internal HomeEditor? Home;
@@ -171,7 +171,7 @@ class DisplayView:IDisposable {
     internal int Allocate(Part[] parts,int template)=>PanelLayout.Allocate(parts.Select((p,i)=>
         i<PanelLayout.Buttons&&p.Hidden&&Data.Profiles.Any(x=>x.Own.TryGetValue(i,out var own)&&!own.Hidden)?p with{Hidden=false}:p).ToArray(),template);
     // Animated pictures advance only while visible. Other profiles' pictures stay loaded for the next slide.
-    bool FrameVisible(int id)=>offset!=0||Home?.PreviewFrames==true||!(Home?.Parts??Draft??Compose())[id].Hidden;
+    bool FrameVisible(int id)=>Viewing?id==viewId:offset!=0||Home?.PreviewFrames==true||!(Home?.Parts??Draft??Compose())[id].Hidden;
     bool FrameNeeded(int id,string asset)=>Data.Profiles.Any(p=>p.Own.TryGetValue(id,out var own)&&!own.Hidden&&own.Asset==asset);
     bool Used(int id)=>Home!=null||!Data.Layout[id].Hidden||Data.Profiles.Any(p=>p.Own.TryGetValue(id,out var own)&&!own.Hidden);
     internal void FitButtons(Part[] parts)=>PanelLayout.FitButtons(parts,Data.Profiles[Current]);
@@ -223,7 +223,8 @@ class DisplayView:IDisposable {
     public bool Editing=true;
     public TouchPanel Window=>window;
     public DisplayView(){
-        widgets=new(window){FrameVisible=FrameVisible,FrameNeeded=FrameNeeded,Used=Used};
+        widgets=new(window){FrameVisible=FrameVisible,FrameNeeded=FrameNeeded,Used=Used,FrameArea=FrameArea};
+        viewTimer.Tick+=(_,_)=>StepViewer();
         widgets.Focus.Saved=SaveWork;
         widgets.Focus.Finished=text=>{
             Chime();
@@ -240,6 +241,7 @@ class DisplayView:IDisposable {
         window.MouseDown+=(_,e)=>{
             if(e.Button!=MouseButtons.Left)return;
             if(Guide!=null){Guide.Down(e.Location);return;}
+            if(Viewing){viewDown=true;return;}
             if(Home!=null){Home.Down(e.Location);return;}
             widgets.Sliding=Slides(e.Location);
             if(!widgets.Sliding&&CanArrange(e.Location))hold.Start();
@@ -249,11 +251,12 @@ class DisplayView:IDisposable {
             lastVolume=null;
             origin=e.Location;moved=false;offset=0;initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();
         };
-        window.MouseCaptureChanged+=(_,_)=>{if(!window.Capture){Home?.Interrupt();if(origin!=null)CancelGesture();}};
+        window.MouseCaptureChanged+=(_,_)=>{if(!window.Capture){viewDown=false;Home?.Interrupt();if(origin!=null)CancelGesture();}};
         window.MouseMove+=(_,e)=>{if(Home!=null)Home.Move(e.Location);else if(origin!=null)Drag(e.Location);};
         window.MouseUp+=(_,e)=>{if(e.Button!=MouseButtons.Left)return;
             hold.Stop();
             if(Guide!=null){Guide.Up(e.Location);window.Invalidate();return;}
+            if(Viewing){if(viewDown)ToggleViewer();viewDown=false;return;}
             if(Home!=null)Home.Up(e.Location);else if(origin!=null)Release(e.Location);};
         timer.Tick+=(_,_)=>{
             double t=Math.Min(1,clock.Elapsed.TotalMilliseconds/160.0);
@@ -267,7 +270,7 @@ class DisplayView:IDisposable {
             window.Invalidate();
         };
     }
-    public void CancelGesture(){hold.Stop();Home=null;Guide=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Focus.Discard();widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
+    public void CancelGesture(){CloseViewer();hold.Stop();Home=null;Guide=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Focus.Discard();widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
     // Show feedback or a pressed state until the given time. initial is the slide offset to animate back from.
     void Animate(long duration,int from=0){
         until=duration<0?0:Environment.TickCount64+duration;initial=from;
@@ -369,6 +372,7 @@ class DisplayView:IDisposable {
         if(id==PanelLayout.Focus){TapFocus(parts[id],Local(parts[id],p));return;}
         if(id==PanelLayout.Mixer){TapMixer(parts[id],Local(parts[id],p));return;}
         if(id==PanelLayout.Balance){widgets.Metric++;window.Invalidate();return;}
+        if(PanelLayout.Repeatable(id)){OpenViewer(id,parts);return;}
         if(id>=PanelLayout.Frame)return;
         p=PanelLayout.Map(parts,id,p);
         if(id is >=PanelLayout.Cpu and <=PanelLayout.Ram){
@@ -406,11 +410,12 @@ class DisplayView:IDisposable {
         var g=e.Graphics;Art.Quality(g);
         g.Clear(Art.Night);
         widgets.TrimFrames(Home?.Parts??Draft??Layout,Home?.PreviewFrames==true);
-        if(Home!=null)Home.Paint(g);else Render(g,Draft??Compose());
+        if(Viewing)PaintViewer(g);else if(Home!=null)Home.Paint(g);else Render(g,Draft??Compose());
         Guide?.Paint(g);
     }
     internal void Render(Graphics g,Part[] parts){
         void Item(int i,Part part,bool down){
+            if(!g.IsVisible(part.Area))return; // Moving pictures repaint only their own cell.
             if(part.Interaction is Tile tile){Art.Key(g,Rectangle.Inflate(part.Area,-5,-5),tile,down,false);return;}
             PanelLayout.Draw(g,i,part,()=>{
                 if(PanelLayout.Optional(i))widgets.Paint(g,i,part);
@@ -435,11 +440,13 @@ class DisplayView:IDisposable {
         for(int i=0;i<PanelLayout.Buttons;i++)
             if(!parts[i].Hidden&&Pinned(i))Item(i,parts[i],pressed==i);
         if(widgets.Details>=0)widgets.PaintDetails(g,parts[3+widgets.Details].Highlight);
-        if(asBanner&&message!=""){
-            Rectangle banner=new(212,516,600,64);
-            Art.Box(g,banner,12,Art.Panel,Art.Ink);
-            Art.Text(g,message,banner,22,Art.Ink);
-        }
+        DrawBanner(g);
+    }
+    void DrawBanner(Graphics g){
+        if(!asBanner||message=="")return;
+        Rectangle banner=new(212,516,600,64);
+        Art.Box(g,banner,12,Art.Panel,Art.Ink);
+        Art.Text(g,message,banner,22,Art.Ink);
     }
     void DrawProfiles(Graphics g,Part part){
         int w=part.Area.Width-10,h=part.Area.Height-10;
@@ -448,5 +455,5 @@ class DisplayView:IDisposable {
         for(int i=0;i<3;i++)Art.Text(g,Deck.Names[i],new(w*i/3,0,w/3,h),part.Font(20),part.Text);
         if(!asBanner&&message!=""){Art.Box(g,new(0,0,w,h),part.Radius,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
     }
-    public void Dispose(){hold.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
+    public void Dispose(){CloseViewer();viewTimer.Dispose();hold.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
 }

@@ -139,7 +139,7 @@ partial class Editor {
             accent.Visible=!picture.Visible;
             design.Visible=PanelLayout.Optional(id);design.Text=Widgets.Styles(id)[item.Design];
             bool gauge=id is >=PanelLayout.Cpu and <=PanelLayout.Ram;
-            plain.Visible=id==0||gauge;plain.Text=gauge?"배경 숨기기":"사진 대신 단색 사용";plain.Checked=item.Plain;
+            plain.Visible=id==0||gauge||frame;plain.Text=frame?"크게 볼 때 전체 보이기":gauge?"배경 숨기기":"사진 대신 단색 사용";plain.Checked=item.Plain;
             fill.Swatch=item.Background;ink.Swatch=item.Text;accent.Swatch=item.Highlight;
             fill.Invalidate();ink.Invalidate();accent.Invalidate();
         }
@@ -149,7 +149,7 @@ partial class Editor {
             tile?.Action==2?"아이콘 가져오기를 누르면 사이트 아이콘을 버튼에 넣어요.":
             tile?.Action==3?"입력란을 누르고 원하는 키를 함께 누르세요. 단축키는 작업 중이던 창에 전달돼요.":
             button?"핀 표시가 있는 칸은 옆으로 넘겨도 그대로 있어요. 오른쪽 위 스위치나 마우스 오른쪽 버튼으로 바꿀 수 있어요.":
-            frame?"사진 · 영상을 눌러 파일을 고르고, 위치 · 회전 조절에서 잘릴 부분을 맞추세요. 영상은 소리 없이 반복 재생돼요.":
+            frame?"사진 · 영상을 눌러 파일을 고르고, 위치 · 회전 조절에서 잘릴 부분을 맞추세요. 터치 화면에서 누르면 크게 보이고 영상은 소리도 나와요.":
             id==PanelLayout.Focus?"사용 모드에서 누르면 시작하고 다시 누르면 멈춰요. 길게 누르면 시작 전에는 시간을 바꾸고, 시작한 뒤에는 처음으로 되돌려요.":
             id==PanelLayout.Mixer?"사용 모드에서 막대를 밀어 앱 음량을 바꾸고, 앱 이름을 누르면 그 앱만 음소거해요.":
             id==PanelLayout.Balance?"패널에서 누를 때마다 CPU, GPU, RAM 순서로 바뀌어요. 디자인 버튼으로 처음 보일 항목을 골라요.":

@@ -7,7 +7,7 @@ sealed partial class Widgets {
         double half=Math.Acos(-Math.Tan(37.5*Math.PI/180)*Math.Tan(tilt))*12/Math.PI+.07;
         return (12.5-half,12.5+half);
     }
-    static Color Mix(Color a,Color b,double t){
+    internal static Color Mix(Color a,Color b,double t){
         int At(int x,int y)=>(int)Math.Round(x+(y-x)*Math.Clamp(t,0,1));
         return Color.FromArgb(At(a.R,b.R),At(a.G,b.G),At(a.B,b.B));
     }
