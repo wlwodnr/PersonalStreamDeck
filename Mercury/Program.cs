@@ -809,7 +809,9 @@ static class Program {
         Tap(film.X,film.Y);Check(view.Viewing&&clip.Sound&&view.Current==0);
         Pump(()=>view.ViewProgress>=1);
         Pump(()=>clip.Picture!.Width>600);
-        foreach(var corner in new Point[]{new(2,2),new(1021,2),new(2,597),new(1021,597)}){var c=At(corner.X,corner.Y);Check(Red(c)||Blue(c));}
+        // A 4:3 video is 800 wide at the full height, with even margins.
+        foreach(var corner in new Point[]{new(116,3),new(907,3),new(116,596),new(907,596)}){var c=At(corner.X,corner.Y);Check(Red(c)||Blue(c));}
+        foreach(int x in new[]{50,107,916,980})Check(At(x,300).ToArgb()==Art.Night.ToArgb());
         Check(clip.Picture!.Width==640);
         Tap(500,300);Check(view.Viewing&&!clip.Sound);
         Pump(()=>!view.Viewing);Check(!view.Viewing&&view.ViewProgress==0);
@@ -833,12 +835,19 @@ static class Program {
         var from=form.PointToScreen(new Point(800,300));
         form.HandleContact(582,7,8192,from);form.HandleContact(581,7,8192,form.PointToScreen(new Point(300,300)));form.HandleContact(583,7,8192,form.PointToScreen(new Point(300,300)));
         Check(view.Current==0);Pump(()=>!view.Viewing);Check(!view.Viewing);
-        // Show the whole photo instead of filling the panel.
-        view.Data.Layout[Frame]=view.Data.Layout[Frame] with{Plain=true};
-        Tap(400,200);Pump(()=>view.ViewProgress>=1);using(var bmp=Shot("view-whole"))Check(bmp.GetPixel(20,300).ToArgb()==Art.Night.ToArgb());
+        // A crop in the cell does not cut the enlarged photo: the marks in all four corners show.
+        view.Data.Layout[Frame]=view.Data.Layout[Frame] with{Zoom=300,PanX=900,PanY=-900};
+        Tap(400,200);Pump(()=>view.ViewProgress>=1);
+        using(var bmp=Shot("view-whole")){
+            Check(bmp.GetPixel(20,300).ToArgb()==Art.Night.ToArgb()&&bmp.GetPixel(1003,300).ToArgb()==Art.Night.ToArgb());
+            for(int k=0;k<4;k++){
+                var mark=new[]{Color.Crimson,Color.Gold,Color.SeaGreen,Color.DodgerBlue}[k];var c=bmp.GetPixel(112+(k%2*2400+400)/4,(k/2*1600+400)/4);
+                Check(Math.Abs(c.R-mark.R)+Math.Abs(c.G-mark.G)+Math.Abs(c.B-mark.B)<40);
+            }
+        }
         view.CancelGesture();Check(!view.Viewing);
         // Crop and rotation in the frame, the touch view and the PC dialog.
-        view.Data.Layout[Frame]=view.Data.Layout[Frame] with{Plain=false,Angle=100,Zoom=160,PanX=400,PanY=-700};
+        view.Data.Layout[Frame]=view.Data.Layout[Frame] with{Angle=100,Zoom=160,PanX=400,PanY=-700};
         Check(Deck.Decode(view.Data.Encode()).Layout[Frame]==view.Data.Layout[Frame]);
         Shot("view-cropped").Dispose();
         using(var art=FrameArt.Open(still))using(var dialog=new Editor.PhotoEditor(view.Data.Layout[Frame],art,view.widgets.DefaultPhoto)){

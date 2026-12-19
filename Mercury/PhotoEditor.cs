@@ -69,7 +69,7 @@ partial class Editor {
             AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
             ShowInTaskbar=false;StartPosition=FormStartPosition.CenterParent;ClientSize=new(768,648);
             view=Put(this,new Canvas(this),24,20,720,430);
-            Lab(this,"사진을 끌어 보일 부분을 맞추고, 마우스 휠로 확대하세요. 어두운 부분은 잘려요.",24,456,720,28,15,true);
+            Lab(this,"사진을 끌어 보일 부분을 맞추고, 마우스 휠로 확대하세요. 어두운 부분은 칸에서만 잘리고 크게 보면 다 보여요.",24,456,720,28,15,true);
             Lab(this,"확대",24,492,60,36,15);
             zoom=Put(this,new SlideBar{Low=100,High=400,Origin=100,AccessibleName="확대"},84,492,580,36);
             zoomText=Lab(this,"",676,492,68,36,15,true);

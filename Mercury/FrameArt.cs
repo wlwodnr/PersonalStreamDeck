@@ -95,6 +95,8 @@ sealed class FrameArt:IDisposable {
         double rx=Math.Max(0,(picture.Width*scale-w)/2),ry=Math.Max(0,(picture.Height*scale-h)/2);
         return new((float)scale,(float)(rx*part.PanX/1000),(float)(ry*part.PanY/1000),part.Angle,(float)rx,(float)ry);
     }
+    // Enlarged, the whole picture shows in its own proportions. Only the rotation is kept from the cell.
+    internal static Placement Whole(SizeF picture,SizeF area,Part part)=>Place(picture,area,part with{Zoom=100,PanX=0,PanY=0},false);
     internal static void DrawPlaced(Graphics g,RectangleF area,Placement at,Image image){
         var state=g.Save();
         g.PixelOffsetMode=PixelOffsetMode.Half;
@@ -109,7 +111,7 @@ sealed class FrameArt:IDisposable {
         float Mix(float a,float b)=>a+(b-a)*p;
         float pad=part.Design==2?Math.Max(5,(int)Math.Min(cell.Width,cell.Height)/16):0;
         var start=Place(image.Size,new SizeF(cell.Width-2*pad,cell.Height-2*pad),part,part.Design!=1);
-        var end=p>0?Place(image.Size,full.Size,part,!part.Plain):start;
+        var end=p>0?Whole(image.Size,full.Size,part):start;
         var at=start with{Scale=Mix(start.Scale,end.Scale),X=Mix(start.X,end.X),Y=Mix(start.Y,end.Y)};
         var box=new RectangleF(Mix(cell.X,full.X),Mix(cell.Y,full.Y),Mix(cell.Width,full.Width),Mix(cell.Height,full.Height));
         int radius=(int)Math.Round(part.Radius*(1-p));
@@ -128,10 +130,10 @@ sealed class FrameArt:IDisposable {
     Bitmap? still,large;
     (Size,Part)? stillKey;
     public void Draw(Graphics g,Rectangle box,Part part){
-        if(clip!=null&&!Large)clip.Need(Shown(box.Size,part,part.Design!=1));
+        if(clip!=null&&!Large)clip.Need(Shown(Place(clip.Natural,box.Size,part,part.Design!=1),box.Size));
         if(Picture is not Image picture){Art.Box(g,box,part.Radius,part.Background);return;}
         if(Animated||box.Width<1||box.Height<1){DrawImage(g,box,part,picture);return;}
-        var key=(box.Size,part with{Area=Rectangle.Empty,Caption="",Plain=false});
+        var key=(box.Size,part with{Area=Rectangle.Empty,Caption=""});
         if(still==null||stillKey!=key){
             still?.Dispose();
             still=new Bitmap(box.Width,box.Height);
@@ -140,16 +142,12 @@ sealed class FrameArt:IDisposable {
         }
         g.DrawImage(still,box.X,box.Y,box.Width,box.Height);
     }
-    Size Shown(Size area,Part part,bool cover){
-        if(clip!.Natural.IsEmpty)return area;
-        float scale=Place(clip.Natural,area,part,cover).Scale;
-        return new((int)(clip.Natural.Width*scale),(int)(clip.Natural.Height*scale));
-    }
+    Size Shown(Placement at,Size area)=>clip!.Natural.IsEmpty?area:new((int)(clip.Natural.Width*at.Scale),(int)(clip.Natural.Height*at.Scale));
     // While enlarged, small previews elsewhere must not lower the resolution again.
     internal bool Large {get;set;}
     internal void Enlarge(Part part){
         Large=true;
-        if(clip!=null)clip.Need(Shown(new(1024,600),part,!part.Plain));
+        if(clip!=null)clip.Need(Shown(Whole(clip.Natural,new(1024,600),part),new(1024,600)));
         else if(!Animated)large??=Shrink(image!,2048);
     }
     internal Image? Enlarged=>large??Picture;
