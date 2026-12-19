@@ -17,10 +17,13 @@ record Tile {
     public string AppName {get;set;}="";
     public Keys Shortcut {get;set;}
     public bool Win {get;set;}
+    // Replaced as a whole when edited, so copies of a tile can share it.
+    [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Step[]? Steps {get;set;}
     // Kept from an older, smaller grid. Not on screen until the user brings it back.
     [System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool Stored {get;set;}
-    public bool Valid=>Icon>=0&&Icon<Labels.Length&&Action is >=0 and <=4&&Style is >=0 and <=2&&Size is >=12 and <=28&&Radius is >=0 and <=36;
+    public bool Valid=>Icon>=0&&Icon<Labels.Length&&Action is >=0 and <=5&&(Steps==null||Steps.Length<=Step.Most&&Steps.All(s=>s is {Valid:true}))&&Style is >=0 and <=2&&Size is >=12 and <=28&&Radius is >=0 and <=36;
     public bool Empty => Name=="" && Icon==0 && Image=="" && Action==0;
     public static readonly string[] Labels="없음 브라우저 탐색기 터미널 캡처 채팅 게임 마이크 잠금 메모 계산기 설정 녹화 복사 붙여넣기 실행취소 저장 메일 달력 사진 검색 밝기 음소거 타이머 전원 음악 재생 정지 즐겨찾기 홈 다운로드 추가 편집 삭제".Split();
     public static readonly int[] Glyphs={0,0xE774,0xE8B7,0xE756,0xE722,0xE8BD,0xE7FC,0xE720,0xE72E,0xE70B,0xE8EF,0xE713,0xE7C8,0xE8C8,0xE77F,0xE7A7,0xE74E,0xE715,0xE787,0xEB9F,0xE721,0xE706,0xE74F,0xE916,0xE7E8,0xE8D6,0xE768,0xE71A,0xE734,0xE80F,0xE896,0xE710,0xE70F,0xE74D};
@@ -173,13 +176,19 @@ static class Actions {
             case 3 when (t.Shortcut & Keys.KeyCode)==Keys.None:return "단축키를 지정하세요.";
             case 4 when t.Target.Length==0:return "입력할 텍스트를 적어 주세요.";
             case 4 when t.Target.Length>TextLimit:return $"텍스트는 {TextLimit:N0}자까지 넣을 수 있어요.";
+            case 5 when t.Steps is not {Length:>0}:return "동작 편집을 눌러 실행할 동작을 추가하세요.";
+            case 5:
+                for(int i=0;i<t.Steps.Length;i++)if(Validate(t.Steps[i].Tile) is string error)return $"{i+1}번째 동작 · {error}";
+                break;
         }
         return null;
     }
-    public static string Run(Tile t){
+    public static string Run(Tile t)=>Try(t)??t.Name;
+    // Returns what went wrong, or null. Buttons with several steps go through StepRunner instead.
+    internal static string? Try(Tile t){
         var error=Validate(t);
         if(error!=null)return error;
-        if(t.Action==0)return "동작 미지정";
+        if(t.Action is 0 or 5)return "동작 미지정";
         if(t.Action==1 && AppCatalog.IsApp(t.Target)){
             AppCatalog.Read(t.Target[AppCatalog.Prefix.Length..]);
         }else if(t.Action==2){
@@ -189,6 +198,6 @@ static class Actions {
             if(SendInput((uint)inputs.Length,inputs,Marshal.SizeOf<Input>())!=inputs.Length)
                 return "입력을 전달하지 못했어요. 대상 창의 권한을 확인하세요.";
         }else Process.Start(new ProcessStartInfo(t.Target){UseShellExecute=true})?.Dispose();
-        return t.Name;
+        return null;
     }
 }

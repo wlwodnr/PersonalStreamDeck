@@ -55,6 +55,13 @@ static class Theme {
     };
     public static void DarkScroll(Control c)=>c.HandleCreated+=(_,_)=>SetWindowTheme(c.Handle,"DarkMode_Explorer",null);
     public static ContextMenuStrip Menu()=>new(){Renderer=new MenuLook(),BackColor=Art.Control,ForeColor=Art.Ink,Font=Art.Font(15),ShowImageMargin=false};
+    // Opens a menu below the control.
+    public static void Choose(Control at,IEnumerable<(string Text,Action Run)> items){
+        var menu=Menu();
+        foreach(var (text,run) in items)menu.Items.Add(text.Replace("&","&&"),null,(_,_)=>run());
+        menu.Closed+=(_,_)=>at.BeginInvoke(menu.Dispose);
+        menu.Show(at,0,at.Height);
+    }
     sealed class MenuLook:ToolStripRenderer {
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)=>e.Graphics.Clear(Art.Control);
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
@@ -105,6 +112,11 @@ sealed class Stepper:Control {
     readonly System.Windows.Forms.Timer repeat=new();
     int low,high=100,current,held;
     public event EventHandler? ValueChanged;
+    // Values count tenths: 15 is shown as 1.5 and the buttons move by 0.5.
+    bool tenths;
+    [DefaultValue(false)]public bool Tenths {get=>tenths;set{tenths=value;box.MaxLength=value?4:3;box.Text=Shown;}}
+    string Shown=>tenths?(current/10m).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture):current.ToString();
+    int Jump=>tenths?5:1;
     [DefaultValue(0)]public int Minimum {get=>low;set{low=value;Value=current;}}
     [DefaultValue(100)]public int Maximum {get=>high;set{high=value;Value=current;}}
     [DefaultValue(0)]public int Value {
@@ -112,7 +124,7 @@ sealed class Stepper:Control {
         set{
             value=Math.Clamp(value,low,Math.Max(low,high));
             bool changed=value!=current;current=value;
-            if(box.Text!=value.ToString())box.Text=value.ToString();
+            if(box.Text!=Shown)box.Text=Shown;
             Invalidate();
             if(changed)ValueChanged?.Invoke(this,EventArgs.Empty);
         }
@@ -121,16 +133,16 @@ sealed class Stepper:Control {
         DoubleBuffered=true;ResizeRedraw=true;Controls.Add(box);
         box.GotFocus+=(_,_)=>Invalidate();
         box.LostFocus+=(_,_)=>{Commit();Invalidate();};
-        box.KeyPress+=(_,e)=>e.Handled=!char.IsDigit(e.KeyChar)&&!char.IsControl(e.KeyChar);
+        box.KeyPress+=(_,e)=>e.Handled=!char.IsDigit(e.KeyChar)&&!(tenths&&e.KeyChar=='.')&&!char.IsControl(e.KeyChar);
         box.KeyDown+=(_,e)=>{
             if(e.KeyCode==Keys.Enter)Commit();
-            else if(e.KeyCode is Keys.Up or Keys.Down){Commit();Value+=e.KeyCode==Keys.Up?1:-1;}
+            else if(e.KeyCode is Keys.Up or Keys.Down){Commit();Value+=e.KeyCode==Keys.Up?Jump:-Jump;}
             else return;
             e.SuppressKeyPress=true;
         };
-        repeat.Tick+=(_,_)=>{repeat.Interval=90;Value+=held;};
+        repeat.Tick+=(_,_)=>{repeat.Interval=90;Value+=held*Jump;};
     }
-    void Commit()=>Value=int.TryParse(box.Text,out int typed)?typed:current;
+    void Commit()=>Value=decimal.TryParse(box.Text,System.Globalization.NumberStyles.Number,System.Globalization.CultureInfo.InvariantCulture,out var typed)?(int)Math.Round(typed*(tenths?10:1)):current;
     int Part(Point p)=>!ClientRectangle.Contains(p)?0:p.X<Side?-1:p.X>=Width-Side?1:0;
     protected override void OnLayout(LayoutEventArgs e){
         base.OnLayout(e);
@@ -139,13 +151,13 @@ sealed class Stepper:Control {
     protected override void OnMouseDown(MouseEventArgs e){
         box.Focus();held=e.Button==MouseButtons.Left?Part(e.Location):0;
         if(held==0)return;
-        Commit();Value+=held;repeat.Interval=450;repeat.Start();
+        Commit();Value+=held*Jump;repeat.Interval=450;repeat.Start();
     }
     protected override void OnMouseUp(MouseEventArgs e)=>repeat.Stop();
     protected override void OnMouseCaptureChanged(EventArgs e){if(!Capture)repeat.Stop();}
     protected override void OnMouseMove(MouseEventArgs e)=>Cursor=Part(e.Location)==0?Cursors.Default:Cursors.Hand;
     protected override void OnMouseWheel(MouseEventArgs e){
-        Value+=Math.Sign(e.Delta);
+        Value+=Math.Sign(e.Delta)*Jump;
         if(e is HandledMouseEventArgs wheel)wheel.Handled=true;
     }
     protected override void OnPaint(PaintEventArgs e){

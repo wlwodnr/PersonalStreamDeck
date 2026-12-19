@@ -193,6 +193,7 @@ partial class DisplayView:IDisposable {
     int maxTravel;
     IntPtr target;
     internal readonly ShortcutQueue shortcuts;
+    internal readonly StepRunner runner;
     internal long touchStart;
     long nextCleanup;
     bool cleaning;
@@ -232,6 +233,7 @@ partial class DisplayView:IDisposable {
             window.Invalidate();
         };
         shortcuts=new(window,text=>{if(origin==null&&!Editing)Feedback(text);});
+        runner=new(shortcuts,window,()=>!Editing&&Home==null&&Guide==null,text=>{if(origin==null&&!Editing)Banner(text,4000);});
         window.Text="Mercury · 터치 패널";
         window.FormBorderStyle=FormBorderStyle.None;
         window.ShowInTaskbar=false;
@@ -298,7 +300,7 @@ partial class DisplayView:IDisposable {
         if(widgets.Details>=0||maxTravel>32)return false;
         var parts=Compose();
         int i=PanelLayout.Hit(parts,start);
-        return i>=0&&PanelLayout.Hit(parts,end)==i&&parts[i].Interaction?.Action is 3 or 4;
+        return i>=0&&PanelLayout.Hit(parts,end)==i&&parts[i].Interaction?.Action>=3;
     }
     void Release(Point point){
         var a=origin!.Value;
@@ -401,6 +403,12 @@ partial class DisplayView:IDisposable {
             Animate(200);
             return;
         }
+        if(!Editing&&tile.Action==5&&Actions.Validate(tile)==null){
+            if(!runner.Active){runner.Start(tile,index,Current,target);Feedback(tile.Name);}
+            else if(runner.Runs(index,Pinned(index)?null:Current)){runner.Stop();pressed=-1;Feedback("실행을 멈췄어요");}
+            else{pressed=-1;Feedback("다른 동작이 실행 중이에요");}
+            return;
+        }
         asBanner=false;
         try{message=Editing?"편집 중 · 실행 안 함":Actions.Run(tile);}
         catch(Exception ex){message=ex.Message;}
@@ -429,7 +437,7 @@ partial class DisplayView:IDisposable {
                 var part=items[i];
                 if(part.Hidden||part.Area.IsEmpty||i<PanelLayout.Buttons&&!own.ContainsKey(i))continue;
                 if(dx!=0)part=part with{Area=part.Area with{X=part.Area.X+dx}};
-                Item(i,part,profile==Current&&pressed==i);
+                Item(i,part,profile==Current&&pressed==i||runner.Runs(i,profile));
             }
         }
         int shift=offset*1024/672;
@@ -438,7 +446,7 @@ partial class DisplayView:IDisposable {
         if(shift!=0&&neighbor is >=0 and <3)
             Page(PanelLayout.Compose(Data.Layout,Data.Profiles[neighbor]),neighbor,Math.Sign(shift)*1024-shift);
         for(int i=0;i<PanelLayout.Buttons;i++)
-            if(!parts[i].Hidden&&Pinned(i))Item(i,parts[i],pressed==i);
+            if(!parts[i].Hidden&&Pinned(i))Item(i,parts[i],pressed==i||runner.Runs(i,null));
         if(widgets.Details>=0)widgets.PaintDetails(g,parts[3+widgets.Details].Highlight);
         DrawBanner(g);
     }
@@ -455,5 +463,5 @@ partial class DisplayView:IDisposable {
         for(int i=0;i<3;i++)Art.Text(g,Deck.Names[i],new(w*i/3,0,w/3,h),part.Font(20),part.Text);
         if(!asBanner&&message!=""){Art.Box(g,new(0,0,w,h),part.Radius,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
     }
-    public void Dispose(){CloseViewer();viewTimer.Dispose();hold.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
+    public void Dispose(){CloseViewer();viewTimer.Dispose();hold.Dispose();runner.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
 }
