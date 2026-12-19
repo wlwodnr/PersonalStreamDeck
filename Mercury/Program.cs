@@ -560,9 +560,9 @@ static class Program {
         widgets.ApplyApp=(name,percent,mute)=>{lock(calls)calls.Add((name,percent,mute));};
         long now=1000;int chimes=0;
         widgets.Focus.Now=()=>now;view.Chime=()=>chimes++;
-        (string,int?,bool)[] Sent(int count){
+        (string,int?,bool)[] Sent(int count,(string,int?,bool)? last=null){
             var wait=System.Diagnostics.Stopwatch.StartNew();
-            while(wait.ElapsedMilliseconds<2000){Application.DoEvents();lock(calls)if(calls.Count>=count)break;System.Threading.Thread.Sleep(5);}
+            while(wait.ElapsedMilliseconds<2000){Application.DoEvents();lock(calls)if(calls.Count>=count&&(last==null||calls[^1]==last))break;System.Threading.Thread.Sleep(5);}
             lock(calls){var copy=calls.ToArray();calls.Clear();return copy;}
         }
         // Nothing runs in edit mode.
@@ -573,7 +573,8 @@ static class Program {
         int start=677+5+104,row=12+5+30;
         Touch(582,start+45,row);Touch(581,start+60,row);Touch(583,start+75,row);
         Check(widgets.Apps[0].Percent==50&&view.Current==0&&!widgets.Sliding);
-        Check(Sent(1)[^1]==("Chrome",50,false));
+        // Values on the way may be sent first. The last one is what counts.
+        Check(Sent(1,("Chrome",50,false))[^1]==("Chrome",50,false));
         Tap(700,row+61);Check(widgets.Apps[1] is {Muted:true,Percent:54}&&Sent(1).SequenceEqual([("Discord",null,true)]));
         Save("widgets-muted");
         Tap(700,row+61);Check(!widgets.Apps[1].Muted);Sent(1);
