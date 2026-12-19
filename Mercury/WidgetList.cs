@@ -26,7 +26,7 @@ partial class Editor {
             for(int k=0;k<Entries.Length;k++){
                 int i=Entries[k],y=TopRow+k*RowHeight;
                 var item=Repeats(i)?PanelLayout.Defaults[PanelLayout.Frame]:host.Parts[i];
-                string label=i==PanelLayout.Frame?"사진 · GIF":i==PanelLayout.Extra?"고정 버튼":i==PanelLayout.Buttons?"프로필 버튼":PanelLayout.Names[i];
+                string label=i==PanelLayout.Frame?"사진 · 영상":i==PanelLayout.Extra?"고정 버튼":i==PanelLayout.Buttons?"프로필 버튼":PanelLayout.Names[i];
                 var color=item.Hidden?Art.Soft:Art.Focus;
                 bool active=i==(host.id>=PanelLayout.Buttons||host.key!=null&&!host.display.Pinned(host.id)?PanelLayout.Buttons:!PanelLayout.Repeatable(host.id)?host.id:host.key==null?PanelLayout.Frame:PanelLayout.Extra);
                 if(active||hover==k)Art.Box(g,new(6,y,Width-12,34),8,active?Art.Hover:Art.Control);

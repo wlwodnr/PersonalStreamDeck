@@ -2,17 +2,23 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Security.Cryptography;
 
-// A photo or GIF in a frame.
+// A photo, GIF or video in a frame.
 sealed class FrameArt:IDisposable {
     static string Folder=>Path.Combine(Deck.Folder,"Frames");
-    readonly MemoryStream bytes;
-    readonly Image image;
-    readonly long[] ends;
+    readonly MemoryStream? bytes;
+    readonly Image? image;
+    readonly VideoClip? clip;
+    readonly long[] ends=[0];
     readonly long start=Environment.TickCount64;
     int frame;
-    internal bool Animated=>ends.Length>1;
+    internal bool Animated=>clip!=null||ends.Length>1;
     internal int Index=>frame;
-    internal Image Picture=>image;
+    // Null until the first frame of a video is ready.
+    internal Image? Picture=>clip!=null?clip.Frame:image;
+    internal bool Failed=>clip?.Failed==true;
+    internal bool Playing=>clip?.Playing==true;
+    internal void Play(bool on)=>clip?.Play(on);
+    FrameArt(VideoClip video)=>clip=video;
     FrameArt(byte[] data){
         bytes=new MemoryStream(data,false);
         image=Image.FromStream(bytes);
@@ -33,6 +39,7 @@ sealed class FrameArt:IDisposable {
         return File.ReadAllBytes(file);
     }
     public static string Import(string file){
+        if(VideoClip.IsVideo(file))return ImportVideo(file);
         var data=Read(file);
         if(PictureLoader.IsAvif(file)||PictureLoader.IsAvif(data))data=PictureLoader.FramePng(data);
         using var test=new FrameArt(data);
@@ -42,20 +49,38 @@ sealed class FrameArt:IDisposable {
         if(!File.Exists(path))File.WriteAllBytes(path,data);
         return name;
     }
+    static string ImportVideo(string file){
+        if(new FileInfo(file).Length>1024L*1024*1024)throw new InvalidDataException("1 GB 이하의 영상을 선택하세요.");
+        if(!Task.Run(()=>VideoClip.Playable(Path.GetFullPath(file))).GetAwaiter().GetResult())
+            throw new InvalidDataException("이 영상은 Windows에서 재생할 수 없어요. MP4(H.264) 영상으로 바꿔서 다시 선택해 주세요.");
+        string name;
+        using(var input=File.OpenRead(file))name=Convert.ToHexString(SHA256.HashData(input))+Path.GetExtension(file).ToLowerInvariant();
+        Directory.CreateDirectory(Folder);
+        string path=Path.Combine(Folder,name);
+        if(!File.Exists(path)){
+            // An interrupted copy must not look like a finished one.
+            File.Copy(file,path+".tmp",true);File.Move(path+".tmp",path);
+        }
+        return name;
+    }
     public static FrameArt Open(string name){
-        if(name.Length!=68||!name[..64].All(Uri.IsHexDigit)||name[64..] is not (".gif" or ".img"))throw new InvalidDataException();
-        return new FrameArt(Read(Path.Combine(Folder,name)));
+        bool video=name.Length>64&&VideoClip.IsVideo(name[64..]);
+        if(name.Length<68||!name[..64].All(Uri.IsHexDigit)||!video&&name[64..] is not (".gif" or ".img")||video&&name.LastIndexOf('.')!=64)throw new InvalidDataException();
+        string path=Path.Combine(Folder,name);
+        if(!video)return new FrameArt(Read(path));
+        if(!File.Exists(path))throw new FileNotFoundException(path);
+        return new FrameArt(new VideoClip(path));
     }
     internal bool Advance(long elapsed){
-        if(!Animated)return false;
+        if(ends.Length<2)return false;
         var t=elapsed%ends[^1];
         int next=Array.BinarySearch(ends,t);
         next=next<0?~next:next+1;
         if(frame==next)return false;
-        image.SelectActiveFrame(FrameDimension.Time,next);
+        image!.SelectActiveFrame(FrameDimension.Time,next);
         frame=next;return true;
     }
-    public bool Tick()=>Advance(Environment.TickCount64-start);
+    public bool Tick()=>clip!=null?clip.Tick():Advance(Environment.TickCount64-start);
 
     // Where the picture goes: its scale, its offset along its own sides, and how far it can move before a gap appears.
     internal readonly record struct Placement(float Scale,float X,float Y,float Angle,float RoomX,float RoomY);
@@ -89,19 +114,26 @@ sealed class FrameArt:IDisposable {
         if(pad>0){using var pen=new Pen(part.Highlight,2);g.DrawPath(pen,mask);}
     }
 
-    // A still photo is resampled once per size and style. GIF frames change, so they are drawn directly.
+    // A still photo is resampled once per size and style. Moving pictures change, so they are drawn directly.
     Bitmap? still;
     (Size,Part)? stillKey;
     public void Draw(Graphics g,Rectangle box,Part part){
-        if(Animated||box.Width<1||box.Height<1){DrawImage(g,box,part,image);return;}
+        if(clip!=null)clip.Need(Shown(box.Size,part,part.Design!=1));
+        if(Picture is not Image picture){Art.Box(g,box,part.Radius,part.Background);return;}
+        if(Animated||box.Width<1||box.Height<1){DrawImage(g,box,part,picture);return;}
         var key=(box.Size,part with{Area=Rectangle.Empty,Caption=""});
         if(still==null||stillKey!=key){
             still?.Dispose();
             still=new Bitmap(box.Width,box.Height);
-            using(var s=Graphics.FromImage(still)){Art.Quality(s);DrawImage(s,new Rectangle(Point.Empty,box.Size),part,image);}
+            using(var s=Graphics.FromImage(still)){Art.Quality(s);DrawImage(s,new Rectangle(Point.Empty,box.Size),part,picture);}
             stillKey=key;
         }
         g.DrawImage(still,box.X,box.Y,box.Width,box.Height);
+    }
+    Size Shown(Size area,Part part,bool cover){
+        if(clip!.Natural.IsEmpty)return area;
+        float scale=Place(clip.Natural,area,part,cover).Scale;
+        return new((int)(clip.Natural.Width*scale),(int)(clip.Natural.Height*scale));
     }
     // A copy in the pixel format that GDI+ draws fastest.
     internal static Bitmap Shrink(Image source,int longest){
@@ -111,7 +143,7 @@ sealed class FrameArt:IDisposable {
         Art.Quality(g);g.PixelOffsetMode=PixelOffsetMode.Half;g.DrawImage(source,0,0,copy.Width,copy.Height);
         return copy;
     }
-    public void Dispose(){still?.Dispose();image.Dispose();bytes.Dispose();}
+    public void Dispose(){still?.Dispose();clip?.Dispose();image?.Dispose();bytes?.Dispose();}
 }
 
 sealed partial class Widgets {
@@ -123,7 +155,13 @@ sealed partial class Widgets {
     internal Func<int,string,bool> FrameNeeded=(_,_)=>false;
     void Animate(){
         bool changed=false;
-        foreach(var (id,photo) in photos)if(photo.Image is {Animated:true} image&&FrameVisible(id)&&image.Tick())changed=true;
+        foreach(var (id,photo) in photos){
+            if(photo.Image is not {Animated:true} image)continue;
+            bool visible=FrameVisible(id);
+            image.Play(visible);
+            if(!visible||!image.Tick())continue;
+            changed=true;
+        }
         if(changed){window.Invalidate();FrameChanged?.Invoke();}
     }
     internal void TrimFrames(Part[] parts,bool preview){
@@ -141,7 +179,7 @@ sealed partial class Widgets {
             if(art?.Animated==true)animation.Start();
         }
         if(part.Asset==""){FrameArt.DrawImage(g,box,part,background);return;}
-        if(entry.Image!=null){entry.Image.Draw(g,box,part);return;}
+        if(entry.Image is {Failed:false} shown){shown.Draw(g,box,part);return;}
         Art.Box(g,box,part.Radius,part.Background);
         Art.Text(g,"\uE91B",new(0,box.Height/2-33,box.Width,36),26,part.Highlight,"Segoe MDL2 Assets");
         Art.Text(g,"파일 확인",new(0,box.Height/2+4,box.Width,28),14,part.Text);

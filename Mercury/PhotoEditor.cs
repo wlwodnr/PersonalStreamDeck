@@ -85,7 +85,7 @@ partial class Editor {
             zoom.Changed+=()=>Change(Result with{Zoom=zoom.Value});
             tilt.Changed+=()=>Change(Result with{Angle=Wrap(Turn(Result.Angle)+tilt.Value)});
             tick.Tick+=(_,_)=>{if(art?.Tick()==true)view.Invalidate();};
-            if(art?.Animated==true)tick.Start();
+            if(art?.Animated==true){art.Play(true);tick.Start();}
             Change(Result);
         }
         static int Wrap(int angle)=>(angle%360+360)%360;
@@ -117,7 +117,7 @@ partial class Editor {
             protected override void OnPaint(PaintEventArgs e){
                 var g=e.Graphics;g.Clear(Art.Panel);Art.Quality(g);g.InterpolationMode=InterpolationMode.Bilinear;
                 var window=Window;
-                if(Source is not Image image)return;
+                if(Source is not Image image){Art.Text(g,"영상을 여는 중이에요",ClientRectangle,16,Art.Soft);return;}
                 g.FillRectangle(Art.Brush(host.Result.Background),window);
                 FrameArt.DrawPlaced(g,window,Place(image),image);
                 int radius=host.Result.Radius*window.Width/Math.Max(1,host.Result.Area.Width-10);

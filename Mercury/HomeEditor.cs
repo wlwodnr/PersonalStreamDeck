@@ -80,7 +80,7 @@ sealed class HomeEditor {
                     if(area==null){notice="공간이 부족해요. 다른 위젯을 줄여 주세요";selected=-1;return;}
                     Replace(Item with{Hidden=false,Area=area.Value});
                     if(Item.Hidden){selected=-1;return;}
-                    if(PanelLayout.Repeatable(i)&&Item.Asset=="")notice="PC 화면 배치에서 사진 · GIF를 선택하세요";
+                    if(PanelLayout.Repeatable(i)&&Item.Asset=="")notice="PC 화면 배치에서 사진이나 영상을 선택하세요";
                 }
                 gallery=false;return;
             }
@@ -166,7 +166,7 @@ sealed class HomeEditor {
             g.ScaleTransform(factor,factor);g.TranslateTransform(-area.X,-area.Y);
             PanelLayout.Draw(g,i,part with{Hidden=false},()=>view.widgets.Paint(g,i,part));
             g.Restore(state);
-            Art.Text(g,(PanelLayout.Repeatable(i)?"사진 · GIF":PanelLayout.Names[i])+"   "+PanelLayout.Span(area),new(card.X+4,card.Y+138,232,32),17,Art.Ink);
+            Art.Text(g,(PanelLayout.Repeatable(i)?"사진 · 영상":PanelLayout.Names[i])+"   "+PanelLayout.Span(area),new(card.X+4,card.Y+138,232,32),17,Art.Ink);
             Button(g,new(card.X+20,card.Y+176,200,44),part.Hidden?"＋ 추가":"선택",part.Hidden);
         }
     }
