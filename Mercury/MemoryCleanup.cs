@@ -29,6 +29,7 @@ static class MemoryCleanup {
         var path=new StringBuilder(size);
         return QueryFullProcessImageName(process,0,path,ref size)?path.ToString():"";
     }
+    internal static string PathOf(uint id){using var process=OpenProcess(0x1000,false,id);return ImagePath(process);}
     static bool OwnedApp(SafeProcessHandle process,SecurityIdentifier user){
         if(process.IsInvalid||!IsProcessCritical(process,out bool critical)||critical||
            !OpenProcessToken(process,8,out var token))return false;

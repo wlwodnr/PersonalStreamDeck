@@ -58,6 +58,7 @@ partial class Editor:Form {
         for(int i=0;i<3;i++){
             int n=i;tabs[i]=Btn(this,Deck.Names[i],24+96*i,84,88,()=>Switch(n));
         }
+        follow=Btn(this,"앱별 자동 전환",320,84,138,EditRules);
         grid=Put(this,new Toggle{Text="격자 표시",Checked=true},678,84,114,38);
         canvas=Put(this,new Surface(this),24,136,768,450);
         grid.CheckedChanged+=(_,_)=>canvas.Invalidate();
@@ -132,7 +133,7 @@ partial class Editor:Form {
         if(cancel)display.CancelGesture();
         display.Current=index;Sync();
     }
-    Deck Clone()=>new Deck{Layout=[..data.Layout],Profiles=data.Profiles.Select(p=>new Profile{Cells=[..p.Cells],Own=new(p.Own),Tiles=p.Tiles.Select(k=>k with{}).ToArray()}).ToArray()};
+    Deck Clone()=>new Deck{Layout=[..data.Layout],Apps=[..data.Apps],Follow=data.Follow,Profiles=data.Profiles.Select(p=>new Profile{Cells=[..p.Cells],Own=new(p.Own),Tiles=p.Tiles.Select(k=>k with{}).ToArray()}).ToArray()};
     // Typing in one field is one undo step: keep the snapshot taken before the first keystroke.
     Control? typing;
     (int Profile,int Item) typed;

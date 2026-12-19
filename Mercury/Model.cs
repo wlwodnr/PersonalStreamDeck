@@ -65,6 +65,9 @@ class Deck {
     [System.Text.Json.Serialization.JsonIgnore]
     public Part[] Layout {get;set;}=[..PanelLayout.Defaults];
     public static readonly string[] Names={"기본","게임","작업"};
+    // Apps that bring up a profile while they are in front.
+    public AppRule[] Apps {get;set;}=[];
+    public bool Follow {get;set;}=true;
     public Profile[] Profiles {get;set;}={new(),new(),new(20)};
     static readonly JsonSerializerOptions json=new(){WriteIndented=true,IgnoreReadOnlyProperties=true};
     public string Encode()=>JsonSerializer.Serialize(this,json);
@@ -72,6 +75,7 @@ class Deck {
         var d=JsonSerializer.Deserialize<Deck>(data,json)??throw new InvalidDataException();
         if(d.Profiles is not {Length:3}||d.Profiles.Any(p=>p?.Check()!=true))
             throw new InvalidDataException("잘못된 버튼 설정입니다.");
+        if(d.Apps==null||d.Apps.Length>AppRule.Most||d.Apps.Any(r=>r is not {Valid:true}))throw new InvalidDataException("잘못된 앱별 프로필 설정입니다.");
         foreach(var p in d.Profiles){
             if(d.style<1)foreach(var t in p.Tiles)Restyle(t);
             p.Migrate();

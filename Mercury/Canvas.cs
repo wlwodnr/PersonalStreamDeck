@@ -194,6 +194,9 @@ partial class DisplayView:IDisposable {
     IntPtr target;
     internal readonly ShortcutQueue shortcuts;
     internal readonly StepRunner runner;
+    internal readonly AppFollower follower;
+    // Nothing is being touched, shown on top or moving.
+    internal bool Idle=>!Editing&&Home==null&&Guide==null&&!Viewing&&origin==null&&offset==0&&widgets.Details<0;
     internal long touchStart;
     long nextCleanup;
     bool cleaning;
@@ -234,6 +237,7 @@ partial class DisplayView:IDisposable {
         };
         shortcuts=new(window,text=>{if(origin==null&&!Editing)Feedback(text);});
         runner=new(shortcuts,window,()=>!Editing&&Home==null&&Guide==null,text=>{if(origin==null&&!Editing)Banner(text,4000);});
+        follower=new(this);
         window.Text="Mercury · 터치 패널";
         window.FormBorderStyle=FormBorderStyle.None;
         window.ShowInTaskbar=false;
@@ -251,7 +255,7 @@ partial class DisplayView:IDisposable {
             maxTravel=0;
             touchStart=Environment.TickCount64;
             lastVolume=null;
-            origin=e.Location;moved=false;offset=0;initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();
+            origin=e.Location;moved=false;offset=0;slideFrom=-1;initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();
         };
         window.MouseCaptureChanged+=(_,_)=>{if(!window.Capture){viewDown=false;Home?.Interrupt();if(origin!=null)CancelGesture();}};
         window.MouseMove+=(_,e)=>{if(Home!=null)Home.Move(e.Location);else if(origin!=null)Drag(e.Location);};
@@ -275,10 +279,10 @@ partial class DisplayView:IDisposable {
     public void CancelGesture(){CloseViewer();hold.Stop();Home=null;Guide=null;shortcuts.Clear();widgets.Details=-1;widgets.Metric=0;widgets.Focus.Discard();widgets.Sliding=false;origin=null;offset=initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();}
     // Show feedback or a pressed state until the given time. initial is the slide offset to animate back from.
     void Animate(long duration,int from=0){
-        until=duration<0?0:Environment.TickCount64+duration;initial=from;
+        until=duration<0?0:Environment.TickCount64+duration;initial=from;slideFrom=-1;
         clock.Restart();timer.Interval=16;timer.Start();window.Invalidate();
     }
-    public void Open(Screen screen){window.Bounds=screen.Bounds;window.Show();widgets.Start();}
+    public void Open(Screen screen){window.Bounds=screen.Bounds;window.Show();widgets.Start();follower.Start();}
     void Drag(Point point){
         var a=origin!.Value;
         if(widgets.Sliding){
@@ -295,6 +299,16 @@ partial class DisplayView:IDisposable {
         offset=Math.Abs(x)>1.5*y?Math.Clamp(x,-672,672):0;
         if(Current+Math.Sign(x) is <0 or >2)offset=Math.Clamp(offset/5,-32,32);
         window.Invalidate();
+    }
+    // The profile that slides out when the new one is not next to it.
+    int slideFrom=-1;
+    internal void SlideTo(int profile){
+        if(profile==Current)return;
+        int from=Current;
+        widgets.Focus.Commit();
+        Current=profile;offset=Math.Sign(from-profile)*672;
+        Changed?.Invoke(Current);
+        Animate(-1,offset);slideFrom=from;
     }
     bool SameShortcut(Point start,Point end){
         if(widgets.Details>=0||maxTravel>32)return false;
@@ -442,7 +456,7 @@ partial class DisplayView:IDisposable {
         }
         int shift=offset*1024/672;
         Page(parts,Current,-shift);
-        int neighbor=Current+Math.Sign(shift);
+        int neighbor=slideFrom>=0?slideFrom:Current+Math.Sign(shift);
         if(shift!=0&&neighbor is >=0 and <3)
             Page(PanelLayout.Compose(Data.Layout,Data.Profiles[neighbor]),neighbor,Math.Sign(shift)*1024-shift);
         for(int i=0;i<PanelLayout.Buttons;i++)
@@ -459,9 +473,9 @@ partial class DisplayView:IDisposable {
     void DrawProfiles(Graphics g,Part part){
         int w=part.Area.Width-10,h=part.Area.Height-10;
         Art.Box(g,new(0,0,w,h),part.Radius,part.Background);
-        Art.Box(g,new(Math.Clamp((Current*672+offset)*w/2016,0,w-w/3),0,w/3,h),part.Radius,part.Highlight);
+        Art.Box(g,new(Math.Clamp((Current*672+offset*(slideFrom>=0?Math.Abs(slideFrom-Current):1))*w/2016,0,w-w/3),0,w/3,h),part.Radius,part.Highlight);
         for(int i=0;i<3;i++)Art.Text(g,Deck.Names[i],new(w*i/3,0,w/3,h),part.Font(20),part.Text);
         if(!asBanner&&message!=""){Art.Box(g,new(0,0,w,h),part.Radius,Art.Panel);Art.Text(g,message,new(6,0,w-12,h),18,Art.Ink);}
     }
-    public void Dispose(){CloseViewer();viewTimer.Dispose();hold.Dispose();runner.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
+    public void Dispose(){CloseViewer();viewTimer.Dispose();hold.Dispose();follower.Dispose();runner.Dispose();shortcuts.Dispose();timer.Dispose();widgets.Dispose();window.Dispose();}
 }
