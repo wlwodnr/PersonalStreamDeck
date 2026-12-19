@@ -297,6 +297,8 @@ static class Program {
         Check(view.Data.Profiles[0].Tiles.SequenceEqual(tilesBefore)&&Deck.Decode(view.Data.Encode()).Encode()==view.Data.Encode());
         Check(At(1,PanelLayout.Buttons).Hidden==false&&Enumerable.Range(0,PanelLayout.Buttons).All(i=>!PanelLayout.Repeatable(i)||At(1,i).Hidden));
         using(var bmp=new Bitmap(editor.Width,editor.Height)){editor.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"full-panel.png"));}
+        // With a copied button this would open a menu on the screen.
+        typeof(Editor).GetField("copied",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.SetValue(editor,null);
         editor.AddProfileButton();Check(view.Compose().Skip(PanelLayout.Buttons).All(x=>x.Hidden));
         Restore(filled);
         // A photo can be as large as the free area, by dragging its corner and by typing the size.
