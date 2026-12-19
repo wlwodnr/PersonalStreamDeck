@@ -523,6 +523,7 @@ static class Program {
         CheckWidgets(dir,sample);
         CheckGuides(dir);
         CheckPhotos(dir);
+        CheckActions(dir);
         Check(MemoryCleanup.TestCurrentProcess());
         File.WriteAllText(Path.Combine(dir,"ok.txt"),"passed");
     }
@@ -845,6 +846,132 @@ static class Program {
         using(var bmp=new Bitmap(editor.Width,editor.Height)){
             static void Prepare(Control root){_=root.Handle;foreach(Control child in root.Controls)Prepare(child);}
             Prepare(editor);editor.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"view-editor.png"));
+        }
+        view.Dispose();
+    }
+    // Typing text, running several actions, and following the app in front. Nothing is sent to Windows here.
+    static void CheckActions(string dir){
+        static void Check(bool ok,[System.Runtime.CompilerServices.CallerLineNumber]int line=0){if(!ok)throw new Exception("action check failed at line "+line);}
+        static void Prepare(Control root){_=root.Handle;foreach(Control child in root.Controls)Prepare(child);}
+        void Save(Control c,string name){using var bmp=new Bitmap(c.Width,c.Height);c.DrawToBitmap(bmp,new(0,0,c.Width,c.Height));bmp.Save(Path.Combine(dir,name+".png"));}
+        // Every UTF-16 unit goes down and up as it is. Line breaks and tabs become keys.
+        var keys=Actions.BuildText("가a\r\n\t😀").Select(k=>k.Data.Key).ToArray();
+        Check(keys.Length==12&&keys.Select((k,n)=>(k.Flags&2)==(n%2==0?0u:2u)).All(x=>x));
+        Check(keys[0] is {Code:0,Scan:'가',Flags:4}&&keys[2] is {Scan:'a',Flags:4}&&keys[4] is {Code:(ushort)Keys.Enter,Flags:0}&&keys[6].Code==(ushort)Keys.Tab);
+        Check(keys[8].Scan==0xD83D&&keys[10].Scan==0xDE00);
+        Check(Actions.Validate(new Tile{Action=4})!=null&&Actions.Validate(new Tile{Action=4,Target=new('a',2001)})!=null&&Actions.Validate(new Tile{Action=4,Target=" "})==null);
+        Check(Actions.Validate(new Tile{Action=5})!=null&&Actions.Validate(new Tile{Action=5,Steps=[new(4,"a"),new(2,"nope")]})!.StartsWith("2번째"));
+
+        var copy=new Step(3,Shortcut:Keys.Control|Keys.C,Wait:300);
+        var say=new Step(4,"안녕하세요\n두 번째 줄",Wait:200);
+        var page=new Step(2,"https://example.test/a",Wait:1500);
+        Step[] steps=[copy,page,say];
+        var deck=new Deck{Apps=[new("game.exe","게임",1),new("code.exe","편집기",2)]};
+        var tiles=deck.Profiles[0].Tiles;
+        tiles[0]=new Tile{Name="작업 시작",Icon=7,Action=5,Steps=steps};
+        tiles[1]=new Tile{Name="인사",Icon=5,Action=4,Target="안녕하세요"};
+        tiles[2]=new Tile{Name="다른 묶음",Icon=6,Action=5,Steps=[say]};
+        var again=Deck.Decode(deck.Encode());
+        Check(again.Profiles[0].Tiles[0].Steps!.SequenceEqual(steps)&&again.Apps.SequenceEqual(deck.Apps)&&again.Follow&&again.Encode()==deck.Encode());
+        // Files from earlier versions have none of these settings. Broken ones are refused.
+        var old=System.Text.Json.Nodes.JsonNode.Parse(new Deck().Encode())!;
+        Check(!old.ToJsonString().Contains("Steps"));
+        old.AsObject().Remove("Apps");old.AsObject().Remove("Follow");
+        Check(Deck.Decode(old.ToJsonString()) is {Follow:true,Apps.Length:0});
+        foreach(var broken in new[]{new Deck{Apps=[new("a.exe","",3)]},new Deck{Apps=[new(" ","",0)]}}){
+            bool refused=false;try{Deck.Decode(broken.Encode());}catch(InvalidDataException){refused=true;}Check(refused);
+        }
+
+        using var editor=new Editor(deck);Prepare(editor);
+        var view=editor.display;var form=view.Window;form.Bounds=new(1920,0,1024,600);_=form.Handle;
+        view.Editing=false;
+        var sent=new List<Tile>();IntPtr work=new(111),front=work;bool held=false;string? error=null;
+        view.shortcuts.Foreground=()=>front;view.shortcuts.Held=_=>held;
+        view.shortcuts.Send=t=>{sent.Add(t);return t.Name;};
+        view.runner.Send=t=>{sent.Add(t);return error;};
+        var parts=view.Compose();
+        int Id(string name)=>Array.FindIndex(parts,p=>p.Interaction?.Name==name);
+        void Tap(int id){
+            var p=form.PointToScreen(new Point(parts[id].Area.X+50,parts[id].Area.Y+40));
+            form.HandleContact(582,7,8192,p);form.HandleContact(583,7,8192,p);
+        }
+        // Text goes through the same queue as shortcuts.
+        Tap(Id("인사"));view.shortcuts.Poll(Environment.TickCount64+200);
+        Check(sent.Count==1&&sent[0] is {Action:4,Target:"안녕하세요"});sent.Clear();
+        // Steps run in order with their waits. A page may bring another window forward.
+        var run=view.runner;int start=Id("작업 시작");
+        Tap(start);Check(run.Active&&run.Runs(start,0)&&!run.Runs(start,1));
+        long now=Environment.TickCount64+300;
+        held=true;run.Poll(now);Check(sent.Count==0);held=false;
+        run.Poll(now);Check(sent.Count==1&&sent[0].Action==3);
+        run.Poll(now+299);Check(sent.Count==1);
+        run.Poll(now+300);Check(sent.Count==2&&sent[1] is {Action:2,Target:"https://example.test/a"});
+        using(var bmp=new Bitmap(1024,600)){form.DrawToBitmap(bmp,new(0,0,1024,600));bmp.Save(Path.Combine(dir,"steps-running.png"));}
+        front=new(222);run.Poll(now+1799);Check(sent.Count==2);
+        // Wait for a window that can take the text, then finish.
+        front=form.Handle;run.Poll(now+1800);Check(sent.Count==2&&run.Active);
+        front=new(222);run.Poll(now+1900);Check(sent.Count==3&&sent[2].Action==4&&!run.Active);
+        // The first keys never go to a window that came forward by itself.
+        sent.Clear();front=work;Tap(start);front=new(333);run.Poll(Environment.TickCount64+300);Check(sent.Count==0&&!run.Active);
+        // The same button stops it. Another one does not interrupt it.
+        front=work;Tap(start);Tap(Id("다른 묶음"));Check(run.Runs(start,0));Tap(start);Check(!run.Active);
+        // An error stops the rest. So does opening the editor.
+        error="실패";Tap(start);run.Poll(Environment.TickCount64+300);Check(sent.Count==1&&!run.Active);error=null;
+        Tap(start);view.Editing=true;run.Poll(Environment.TickCount64+300);Check(sent.Count==1&&!run.Active);
+        Tap(start);Check(!run.Active);view.Editing=false;
+        // Windows that never accept keys end the run.
+        front=IntPtr.Zero;Tap(start);run.Poll(Environment.TickCount64+3500);Check(!run.Active&&sent.Count==1);front=work;
+
+        // Following the app in front.
+        string app="explorer.exe";long time=100000;
+        view.follower.Front=()=>app;view.CancelGesture();
+        void See(string name,int wait=1000){
+            Settle();app=name;view.follower.Poll(time+=400);view.follower.Poll(time+=wait);Settle();
+        }
+        void Settle(){
+            var limit=System.Diagnostics.Stopwatch.StartNew();
+            while(!view.Idle&&limit.ElapsedMilliseconds<2000){Application.DoEvents();System.Threading.Thread.Sleep(4);}
+            Check(view.Idle);
+        }
+        See("explorer.exe");Check(view.Current==0);
+        See("GAME.EXE");Check(view.Current==1);
+        See("",5000);Check(view.Current==1);
+        See("explorer.exe",300);Check(view.Current==1);See("game.exe");Check(view.Current==1);
+        See("explorer.exe");Check(view.Current==0);
+        See("game.exe");See("code.exe");Check(view.Current==2);See("explorer.exe");Check(view.Current==0);
+        // A profile chosen by hand stays when the app is left.
+        See("game.exe");view.Current=2;See("game.exe");Check(view.Current==2);See("explorer.exe");Check(view.Current==2);
+        view.Current=0;See("other.exe");
+        // The old profile slides out even when it is not next to the new one.
+        app="code.exe";view.follower.Poll(time+=400);Check(view.Current==2&&!view.Idle);
+        using(var bmp=new Bitmap(1024,600)){form.DrawToBitmap(bmp,new(0,0,1024,600));bmp.Save(Path.Combine(dir,"follow-slide.png"));}
+        See("other.exe");Check(view.Current==0);
+        view.Data.Follow=false;See("game.exe");Check(view.Current==0);view.Data.Follow=true;
+        view.Editing=true;app="code.exe";view.follower.Poll(time+=1000);Check(view.Current==0);
+        // Reading the real windows must work, and the deck itself never counts.
+        Check(FrontApp.Exe(form.Handle)==""&&FrontApp.Running().All(a=>a.Exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)&&a.Name!=""));
+
+        // The PC editor.
+        editor.Sync();editor.SelectPart(Id("작업 시작"));Save(editor,"steps-editor");
+        editor.SelectPart(Id("인사"));Save(editor,"text-editor");
+        using(var dialog=new Editor.StepEditor(steps,WebButtons.Installed())){
+            Prepare(dialog);Check(dialog.Steps.SequenceEqual(steps));Save(dialog,"steps-dialog");
+            dialog.Select(2);Save(dialog,"steps-dialog-text");Check(dialog.Steps.SequenceEqual(steps));
+            dialog.Shift(-1);Check(dialog.Steps[1]==say&&dialog.Steps[2]==page);
+            dialog.Add(1);Check(dialog.Steps.Count==4&&dialog.Steps[2].Action==1);
+            dialog.Accept();Check(dialog.DialogResult!=DialogResult.OK);Save(dialog,"steps-dialog-error");
+            dialog.Change(dialog.Steps[2] with{Target=Environment.ProcessPath!});dialog.Accept();Check(dialog.DialogResult==DialogResult.OK);
+            while(dialog.Steps.Count<Step.Most)dialog.Add(4);
+            dialog.Add(4);Check(dialog.Steps.Count==Step.Most);Save(dialog,"steps-dialog-full");
+        }
+        using(var dialog=new Editor.StepEditor([],[])){Prepare(dialog);Save(dialog,"steps-dialog-empty");dialog.Add(4);Check(dialog.Steps.Count==1);}
+        using(var dialog=new Editor.RuleEditor(deck.Apps,true,1)){
+            Prepare(dialog);dialog.Add("GAME.exe","중복");Check(dialog.Rules.Count==2);
+            dialog.Add("chat.exe","메신저");Check(dialog.Rules[2] is {Exe:"chat.exe",Profile:1}&&dialog.Follow);Prepare(dialog);Save(dialog,"follow-dialog");
+        }
+        using(var wide=new Stepper{Maximum=600,Tenths=true}){
+            wide.Value=15;Check(wide.Controls[0].Text=="1.5");
+            wide.Controls[0].Text="2.3";typeof(Stepper).GetMethod("Commit",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(wide,null);Check(wide.Value==23);
         }
         view.Dispose();
     }
