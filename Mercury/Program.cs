@@ -692,9 +692,11 @@ static class Program {
         deck.Layout[PanelLayout.Focus]=PanelLayout.Defaults[PanelLayout.Focus] with{Hidden=false,Area=PanelLayout.Cells(6,1,2,2)};
         using var editor=new Editor(deck);Prepare(editor);
         string before=deck.Encode();
+        Check(!Guide.Seen("editor")&&!Guide.Seen("panel"));
         using var probe=new Bitmap(1,1);using var measure=Graphics.FromImage(probe);Art.Quality(measure);
         Editor.Tour Open(){editor.StartTour();var t=editor.Controls.OfType<Editor.Tour>().Single();_=t.Handle;return t;}
         var tour=Open();var guide=tour.Guide;
+        Check(Guide.Seen("editor")); // Closing the window halfway does not bring it back.
         Check(guide.Fits(measure));
         for(int n=1;;n++){
             Check(tour.ClientRectangle.Contains(guide.Card));
@@ -703,12 +705,12 @@ static class Program {
             guide.Press(0);Check(guide.Index==n);
         }
         guide.Press(1);Check(guide.Index==guide.Count-2);guide.Press(0);
-        Check(!Guide.Seen("editor"));guide.Press(0);
+        guide.Press(0);
         Check(Guide.Seen("editor")&&!Guide.Seen("panel")&&!editor.Controls.OfType<Editor.Tour>().Any()&&editor.display.Data.Encode()==before);
         // Skipping also ends the tour, and it can be opened again.
         tour=Open();tour.Guide.Press(2);Check(!editor.Controls.OfType<Editor.Tour>().Any());
         var view=editor.display;var form=view.Window;form.Bounds=new(1920,0,1024,600);_=form.Handle;
-        view.Editing=false;view.StartGuide();
+        view.Editing=false;view.StartGuide();Check(Guide.Seen("panel"));
         var panel=view.Guide!;
         Check(panel.Fits(measure)&&panel.Count==10);
         void Touch(int x,int y){var p=form.PointToScreen(new Point(x,y));form.HandleContact(582,7,8192,p);form.HandleContact(583,7,8192,p);}

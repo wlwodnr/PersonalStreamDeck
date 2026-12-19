@@ -156,7 +156,8 @@ partial class DisplayView:IDisposable {
     internal Guide? Guide;
     internal void StartGuide(){
         CancelGesture();
-        Guide=new Guide(Guide.PanelPages(Compose()),new Size(1024,600),true,done=>{Guide=null;if(done)Guide.Mark("panel");});
+        Guide=new Guide(Guide.PanelPages(Compose()),new Size(1024,600),true,()=>Guide=null);
+        Guide.Mark("panel");
     }
     internal Func<Part[],bool>? SaveHome;
     bool CanArrange(Point point){

@@ -8,13 +8,13 @@ sealed class Guide {
     readonly GuidePage[] pages;
     readonly Size bounds;
     readonly bool touch;
-    readonly Action<bool> closed;
+    readonly Action closed;
     readonly Action? turned;
     Point? down;
     public int Index {get;private set;}
     public int Count=>pages.Length;
-    // closed gets true when the user finished or skipped. turned runs before another page is shown.
-    public Guide(GuidePage[] pages,Size bounds,bool touch,Action<bool> closed,Action? turned=null){
+    // closed runs when the user finished or skipped. turned runs before another page is shown.
+    public Guide(GuidePage[] pages,Size bounds,bool touch,Action closed,Action? turned=null){
         this.pages=pages;this.bounds=bounds;this.touch=touch;this.closed=closed;this.turned=turned;
     }
     int Pad=>touch?26:22;
@@ -63,7 +63,7 @@ sealed class Guide {
         if(hit>=0&&Hit(p)==hit)Press(hit);
     }
     public void Press(int button){
-        if(button==2||button==0&&Last){closed(true);return;}
+        if(button==2||button==0&&Last){closed();return;}
         if(button==1&&Index==0)return;
         Index+=button==0?1:-1;turned?.Invoke();
     }
@@ -93,7 +93,8 @@ sealed class Guide {
         if(Index>0)Draw(1,"이전",false);
         if(!Last)Draw(2,"건너뛰기",false);
     }
-    // Finished guides are listed next to the settings, so they open by themselves only once.
+    // Guides are listed next to the settings as soon as they appear, so they open by themselves only once
+    // even if the window is closed halfway.
     static string FileName=>Path.Combine(Deck.Folder,"guide.txt");
     public static bool Seen(string name){
         try{return File.Exists(FileName)&&File.ReadAllLines(FileName).Contains(name);}
@@ -142,13 +143,13 @@ partial class Editor {
         if(tour!=null)return;
         canvas.CancelDrag();library.CancelDrag();
         AutoScrollPosition=Point.Empty;
+        Guide.Mark("editor");
         tour=new Tour(this){Bounds=ClientRectangle};
         Controls.Add(tour);tour.BringToFront();tour.Focus();
     }
-    void EndTour(bool done){
+    void EndTour(){
         if(tour==null)return;
         var old=tour;tour=null;
-        if(done)Guide.Mark("editor");
         Controls.Remove(old);old.Dispose();
         AutoScrollPosition=Point.Empty;canvas.Focus();
     }
