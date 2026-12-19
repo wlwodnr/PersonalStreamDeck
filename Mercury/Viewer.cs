@@ -33,6 +33,7 @@ partial class DisplayView {
         if(!Viewing)return;
         // A tap during the animation turns around from the current size.
         viewFrom=ViewProgress;viewTo=1-viewTo;
+        if(viewTo==0)DropBar();
         widgets.Sound(viewId,viewTo==1);
         viewClock.Restart();viewTimer.Start();window.Invalidate();
     }
@@ -44,6 +45,7 @@ partial class DisplayView {
     }
     void CloseViewer(){
         if(!Viewing)return;
+        DropBar();
         widgets.View(viewId,null,false);
         viewId=-1;viewDown=false;viewTimer.Stop();
         backdrop?.Dispose();backdrop=null;window.Invalidate();
@@ -58,6 +60,7 @@ partial class DisplayView {
             g.FillRectangle(Art.Brush(Color.FromArgb((int)(220*p),Art.Night)),Full);
         }
         widgets.DrawView(g,viewId,part,Rectangle.Inflate(part.Area,-5,-5),Full,(float)p);
+        PaintBar(g);
         DrawBanner(g);
     }
     // Only the cell of a moving picture needs repainting, unless something else is moving too.

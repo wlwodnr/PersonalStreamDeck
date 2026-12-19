@@ -879,8 +879,30 @@ static class Program {
         foreach(var corner in new Point[]{new(116,3),new(907,3),new(116,596),new(907,596)}){var c=At(corner.X,corner.Y);Check(Red(c)||Blue(c));}
         foreach(int x in new[]{50,107,916,980})Check(At(x,300).ToArgb()==Art.Night.ToArgb());
         Check(clip.Picture!.Width==640);
-        Tap(500,300);Check(view.Viewing&&!clip.Sound);
-        Pump(()=>!view.Viewing);Check(!view.Viewing&&view.ViewProgress==0);
+        // Two taps bring up the playback bar, and the video stays large.
+        static bool Wait(int ms){var end=Environment.TickCount64+ms;while(Environment.TickCount64<end){Application.DoEvents();System.Threading.Thread.Sleep(5);}return true;}
+        void Two(){Tap(500,250);Tap(505,255);}
+        void Slide(double from,double to){
+            Point X(double f)=>form.PointToScreen(new Point(DisplayView.BarTrack.X+(int)(f*DisplayView.BarTrack.Width),DisplayView.BarTrack.Y));
+            form.HandleContact(582,7,8192,X(from));form.HandleContact(581,7,8192,X((from+to)/2));Wait(150);form.HandleContact(581,7,8192,X(to));form.HandleContact(583,7,8192,X(to));
+        }
+        var button=new Point(DisplayView.BarPlay.X+28,DisplayView.BarPlay.Y+28);
+        Check(!view.BarShown);Two();Check(view.BarShown);Wait(500);Check(view.Viewing&&view.ViewProgress==1&&clip.Sound&&view.BarShown);
+        Tap(button.X,button.Y);Check(!clip.Playing&&clip.Held);
+        // While paused, moving the knob shows the picture at that moment: blue in the second half, red in the first.
+        Slide(.4,.8);Pump(()=>Blue(At(500,300)));Check(Blue(At(500,300))&&!clip.Playing&&Math.Abs(clip.Clip!.Position/clip.Clip.Length-.8)<.05);
+        Shot("view-bar").Dispose();
+        Slide(.8,.2);Pump(()=>Red(At(500,300)));Check(Red(At(500,300))&&!clip.Playing&&view.Viewing);
+        Wait(4600);Check(view.BarShown); // It stays while paused.
+        Tap(button.X,button.Y);Check(clip.Playing&&!clip.Held);
+        Slide(.2,.3);Check(clip.Playing);
+        Wait(4600);Check(!view.BarShown&&view.Viewing); // It leaves by itself while playing.
+        Two();Check(view.BarShown);Wait(400);Two();Check(!view.BarShown);Wait(400);Check(view.Viewing);
+        // One tap still shrinks the video, also with the bar open and the video paused.
+        Two();Wait(400);Tap(button.X,button.Y);Check(clip.Held);
+        Tap(500,250);Check(view.Viewing&&view.ViewProgress==1);Pump(()=>view.ViewProgress<1);Check(!view.BarShown&&!clip.Sound&&!clip.Held);
+        Pump(()=>!view.Viewing);Pump(()=>clip.Playing);Check(clip.Playing);
+Check(!view.Viewing&&view.ViewProgress==0);
         // The photo, with pictures of the animation on the way and the time one step takes.
         Tap(400,200);Check(view.Viewing);
         double before=0;int steps=0;bool rising=true;

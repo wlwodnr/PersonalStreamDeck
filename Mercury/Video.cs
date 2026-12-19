@@ -28,6 +28,7 @@ sealed class VideoClip:IDisposable {
         player.CommandManager.IsEnabled=false;
         player.MediaOpened+=(_,_)=>{if(player.PlaybackSession.NaturalVideoWidth==0)Failed=true;};
         player.MediaFailed+=(_,_)=>Failed=true;
+        player.PlaybackSession.SeekCompleted+=(_,_)=>Arrived();
         player.VideoFrameAvailable+=(_,_)=>Copy();
         player.Source=MediaSource.CreateFromUri(new Uri(path));
     }
@@ -43,7 +44,7 @@ sealed class VideoClip:IDisposable {
                 double scale=Math.Min(Math.Min(1,1920d/Math.Max(nw,nh)),Math.Max((double)want.Width/nw,(double)want.Height/nh));
                 var size=new Size(Math.Max(16,(int)Math.Round(nw*scale)),Math.Max(16,(int)Math.Round(nh*scale)));
                 bool resize=surface==null||Math.Abs(pixels!.SoftwareBitmap.PixelWidth-size.Width)>size.Width/10;
-                if(fresh&&!resize)return; // The last frame has not been drawn yet.
+                if(fresh&&!resize&&playing)return; // The last frame has not been drawn yet. After a seek only the newest one counts.
                 if(resize){
                     surface?.Dispose();pixels?.Dispose();
                     surface=VideoFrame.CreateAsDirect3D11SurfaceBacked(DirectXPixelFormat.B8G8R8A8UIntNormalized,size.Width,size.Height);
@@ -57,12 +58,13 @@ sealed class VideoClip:IDisposable {
                 if(back?.Width!=w||back.Height!=h){back?.Dispose();back=new Bitmap(w,h,PixelFormat.Format32bppPArgb);}
                 var data=back.LockBits(new(0,0,w,h),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
                 try{Marshal.Copy(bytes,0,data.Scan0,bytes.Length);}finally{back.UnlockBits(data);}
-                fresh=true;
+                fresh=true;missing=false;
             }catch(Exception){Failed=front==null;} // The graphics device can be lost. The next frame tries again.
         }
     }
     // Called on the UI thread. Returns true when there is a new frame to draw.
     public bool Tick(){
+        if(missing&&!playing&&!seeking&&Environment.TickCount64-begun>90){missing=false;Task.Run(Copy);}
         if(!System.Threading.Monitor.TryEnter(gate))return false;
         try{
             if(!fresh)return false;
@@ -74,6 +76,39 @@ sealed class VideoClip:IDisposable {
         if(on==playing||closed)return;
         playing=on;
         if(on)player.Play();else player.Pause();
+    }
+    public double Length=>closed?0:player.PlaybackSession.NaturalDuration.TotalSeconds;
+    public double Position {
+        get{lock(order)if(seeking)return wanted;return closed?0:player.PlaybackSession.Position.TotalSeconds;}
+        set{
+            if(closed||Length<=0)return;
+            lock(order){
+                // The very end would start the loop again.
+                wanted=Math.Clamp(value,0,Math.Max(0,Length-.1));
+                // Windows can skip the picture of a move that interrupts another one, so they run one after the other.
+                if(seeking&&Environment.TickCount64-begun<1000)return;
+                seeking=true;
+            }
+            Jump();
+        }
+    }
+    readonly object order=new();
+    double wanted,sent;
+    bool seeking;
+    // Windows sometimes sends no picture after a move while paused. Then it is fetched once more.
+    volatile bool missing;
+    long begun;
+    void Jump(){
+        double to;lock(order){to=sent=wanted;begun=Environment.TickCount64;missing=true;}
+        player.PlaybackSession.Position=TimeSpan.FromSeconds(to);
+    }
+    // Runs on a Windows media thread.
+    void Arrived(){
+        lock(order){
+            if(!seeking)return;
+            if(closed||wanted==sent){seeking=false;return;}
+        }
+        try{Jump();}catch(Exception){lock(order)seeking=false;} // The player was closed meanwhile.
     }
     public bool Sound {get=>!player.IsMuted;set{if(!closed)player.IsMuted=!value;}}
     // Makes sure Windows can decode the file before it is added to the deck.

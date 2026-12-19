@@ -230,6 +230,8 @@ partial class DisplayView:IDisposable {
     public DisplayView(){
         widgets=new(window){FrameVisible=FrameVisible,FrameNeeded=FrameNeeded,Used=Used,FrameArea=FrameArea};
         viewTimer.Tick+=(_,_)=>StepViewer();
+        tapTimer.Tick+=(_,_)=>{tapTimer.Stop();if(Viewing)ToggleViewer();};
+        barTimer.Tick+=(_,_)=>StepBar();
         widgets.Focus.Saved=SaveWork;
         widgets.Focus.Finished=text=>{
             Chime();
@@ -248,7 +250,7 @@ partial class DisplayView:IDisposable {
         window.MouseDown+=(_,e)=>{
             if(e.Button!=MouseButtons.Left)return;
             if(Guide!=null){Guide.Down(e.Location);return;}
-            if(Viewing){viewDown=true;return;}
+            if(Viewing){ViewerDown(e.Location);return;}
             if(Home!=null){Home.Down(e.Location);return;}
             widgets.Sliding=Slides(e.Location);
             if(!widgets.Sliding&&CanArrange(e.Location))hold.Start();
@@ -258,12 +260,12 @@ partial class DisplayView:IDisposable {
             lastVolume=null;
             origin=e.Location;moved=false;offset=0;slideFrom=-1;initial=0;pressed=-1;message="";timer.Stop();window.Invalidate();
         };
-        window.MouseCaptureChanged+=(_,_)=>{if(!window.Capture){viewDown=false;Home?.Interrupt();if(origin!=null)CancelGesture();}};
-        window.MouseMove+=(_,e)=>{if(Home!=null)Home.Move(e.Location);else if(origin!=null)Drag(e.Location);};
+        window.MouseCaptureChanged+=(_,_)=>{if(!window.Capture){viewDown=false;EndSeek();Home?.Interrupt();if(origin!=null)CancelGesture();}};
+        window.MouseMove+=(_,e)=>{if(Viewing)ViewerMove(e.Location);else if(Home!=null)Home.Move(e.Location);else if(origin!=null)Drag(e.Location);};
         window.MouseUp+=(_,e)=>{if(e.Button!=MouseButtons.Left)return;
             hold.Stop();
             if(Guide!=null){Guide.Up(e.Location);window.Invalidate();return;}
-            if(Viewing){if(viewDown)ToggleViewer();viewDown=false;return;}
+            if(Viewing){if(viewDown)ViewerUp(e.Location);viewDown=false;return;}
             if(Home!=null)Home.Up(e.Location);else if(origin!=null)Release(e.Location);};
         timer.Tick+=(_,_)=>{
             double t=Math.Min(1,clock.Elapsed.TotalMilliseconds/160.0);

@@ -18,7 +18,11 @@ sealed class FrameArt:IDisposable {
     internal bool Failed=>clip?.Failed==true;
     internal bool Sound {get=>clip?.Sound==true;set{if(clip!=null)clip.Sound=value;}}
     internal bool Playing=>clip?.Playing==true;
-    internal void Play(bool on)=>clip?.Play(on);
+    internal VideoClip? Clip=>clip;
+    // Paused by the user in the large view.
+    bool held;
+    internal bool Held {get=>held;set{held=value;clip?.Play(!value);}}
+    internal void Play(bool on)=>clip?.Play(on&&!held);
     FrameArt(VideoClip video)=>clip=video;
     FrameArt(byte[] data){
         bytes=new MemoryStream(data,false);
