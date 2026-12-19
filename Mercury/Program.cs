@@ -1,3 +1,5 @@
+using System.Drawing.Drawing2D;
+
 static class Program {
     [STAThread]
     public static int Main(string[] args){
@@ -520,6 +522,7 @@ static class Program {
         view.Dispose();
         CheckWidgets(dir,sample);
         CheckGuides(dir);
+        CheckPhotos(dir);
         Check(MemoryCleanup.TestCurrentProcess());
         File.WriteAllText(Path.Combine(dir,"ok.txt"),"passed");
     }
@@ -704,5 +707,145 @@ static class Program {
         Check(Guide.PanelPages(new Deck().Layout).All(p=>p.Title!="앱별 음량"));
         view.StartGuide();view.CancelGesture();Check(view.Guide==null);
         view.Dispose();File.Delete(record);
+    }
+    // Cropping, rotation, the full-screen view and looping video.
+    static void CheckPhotos(string dir){
+        static void Check(bool ok,[System.Runtime.CompilerServices.CallerLineNumber]int line=0){if(!ok)throw new Exception("photo check failed at line "+line);}
+        static void Pump(Func<bool> until,int limit=6000){
+            var wait=System.Diagnostics.Stopwatch.StartNew();
+            while(!until()&&wait.ElapsedMilliseconds<limit){Application.DoEvents();System.Threading.Thread.Sleep(4);}
+        }
+        const int Frame=PanelLayout.Frame;
+        // However a filled picture is turned, zoomed or moved, it leaves no gap in its frame.
+        foreach(var picture in new[]{new SizeF(400,300),new SizeF(300,900)})foreach(var area in new[]{new SizeF(100,86),new SizeF(320,86),new SizeF(1024,600)})
+        foreach(int angle in new[]{0,17,45,90,200,315})foreach(int zoom in new[]{100,230})foreach(int x in new[]{-1000,0,640})foreach(int y in new[]{-300,1000}){
+            var at=FrameArt.Place(picture,area,PanelLayout.Defaults[Frame] with{Angle=angle,Zoom=zoom,PanX=x,PanY=y},true);
+            double r=angle*Math.PI/180;
+            for(int k=0;k<4;k++){
+                double cx=(k%2*2-1)*area.Width/2,cy=(k/2*2-1)*area.Height/2;
+                Check(Math.Abs(cx*Math.Cos(r)+cy*Math.Sin(r)-at.X)<=picture.Width*at.Scale/2+.01&&Math.Abs(-cx*Math.Sin(r)+cy*Math.Cos(r)-at.Y)<=picture.Height*at.Scale/2+.01);
+            }
+        }
+        // Settings from earlier versions have no crop. Values outside the limits are refused.
+        var plain=System.Text.Json.Nodes.JsonNode.Parse(new Deck().Encode())!;
+        foreach(var part in plain["Layout"]!.AsArray())foreach(string key in new[]{"Zoom","PanX","PanY","Angle"})part!.AsObject().Remove(key);
+        Check(Deck.Decode(plain.ToJsonString()).Layout.SequenceEqual(new Deck().Layout));
+        var wrong=new Deck();wrong.Layout[Frame]=wrong.Layout[Frame] with{Zoom=50};Check(PanelLayout.Error(wrong.Layout)!=null);
+
+        // A large photo with a colored mark in each corner, stored sideways like a phone does.
+        string photo=Path.Combine(dir,"photo.jpg"),sideways=Path.Combine(dir,"sideways.jpg");
+        using(var bmp=new Bitmap(3200,2400)){
+            using(var g=Graphics.FromImage(bmp)){
+                Art.Quality(g);
+                using var sky=new LinearGradientBrush(new Rectangle(0,0,3200,2400),Art.C("#2f3768"),Art.C("#d9b0c6"),60f);g.FillRectangle(sky,0,0,3200,2400);
+                for(int k=0;k<4;k++)g.FillEllipse(Art.Brush(new[]{Color.Crimson,Color.Gold,Color.SeaGreen,Color.DodgerBlue}[k]),k%2*2400+100,k/2*1600+100,600,600);
+                Art.Text(g,"사진",new(0,800,3200,800),600,Color.White);
+            }
+            bmp.Save(photo,System.Drawing.Imaging.ImageFormat.Jpeg);
+            var note=(System.Drawing.Imaging.PropertyItem)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(System.Drawing.Imaging.PropertyItem));
+            note.Id=0x112;note.Type=3;note.Len=2;note.Value=[6,0];bmp.SetPropertyItem(note);
+            bmp.Save(sideways,System.Drawing.Imaging.ImageFormat.Jpeg);
+        }
+        using(var turned=FrameArt.Open(FrameArt.Import(sideways)))Check(turned.Picture!.Size==new Size(2400,3200));
+        // Red for a second, then blue, rendered by Windows without sound.
+        string movie=Path.Combine(dir,"movie.mp4");
+        File.WriteAllBytes(movie,[]);
+        Task.Run(async()=>{
+            var film=new Windows.Media.Editing.MediaComposition();
+            foreach(var color in new[]{Windows.UI.Color.FromArgb(255,220,30,30),Windows.UI.Color.FromArgb(255,30,30,220)})
+                film.Clips.Add(Windows.Media.Editing.MediaClip.CreateFromColor(color,TimeSpan.FromSeconds(1)));
+            await film.RenderToFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(movie),Windows.Media.Editing.MediaTrimmingPreference.Fast,
+                Windows.Media.MediaProperties.MediaEncodingProfile.CreateMp4(Windows.Media.MediaProperties.VideoEncodingQuality.Vga));
+        }).GetAwaiter().GetResult();
+        string broken=Path.Combine(dir,"broken.mp4");File.WriteAllText(broken,"not a video");
+        bool refused=false;try{FrameArt.Import(broken);}catch(InvalidDataException){refused=true;}
+        Check(refused);
+        string still=FrameArt.Import(photo),video=FrameArt.Import(movie);
+        Check(video.EndsWith(".mp4")&&FrameArt.Import(movie)==video);
+
+        var deck=new Deck();
+        deck.Layout[Frame]=deck.Layout[Frame] with{Hidden=false,Area=PanelLayout.Cells(3,1,2,2),Asset=still};
+        deck.Layout[Frame+1]=deck.Layout[Frame+1] with{Hidden=false,Area=PanelLayout.Cells(5,1,3,2),Asset=video};
+        Check(PanelLayout.Error(deck.Layout)==null);
+        using var editor=new Editor(deck);
+        var view=editor.display;var form=view.Window;form.Bounds=new(1920,0,1024,600);_=form.Handle;
+        view.Editing=false;
+        Bitmap Shot(string? name=null){
+            var bmp=new Bitmap(1024,600);form.DrawToBitmap(bmp,new(0,0,1024,600));
+            if(name!=null)bmp.Save(Path.Combine(dir,name+".png"));
+            return bmp;
+        }
+        void Tap(int x,int y){var p=form.PointToScreen(new Point(x,y));form.HandleContact(582,7,8192,p);form.HandleContact(583,7,8192,p);}
+        Color At(int x,int y){using var bmp=Shot();return bmp.GetPixel(x,y);}
+        bool Red(Color c)=>c.R>180&&c.B<80;bool Blue(Color c)=>c.B>180&&c.R<80;
+        var film=new Point(17+5*110+165,12+96+96);
+        Shot().Dispose();
+        Pump(()=>Red(At(film.X,film.Y)));Check(Red(At(film.X,film.Y)));
+        Pump(()=>Blue(At(film.X,film.Y)));Check(Blue(At(film.X,film.Y)));
+        Pump(()=>Red(At(film.X,film.Y)));Check(Red(At(film.X,film.Y))); // It starts over.
+        var clip=view.widgets.Photo(Frame+1)!;
+        Check(!clip.Sound);
+        // Open: smooth growth, sound on, whole panel covered.
+        Tap(film.X,film.Y);Check(view.Viewing&&clip.Sound&&view.Current==0);
+        Pump(()=>view.ViewProgress>=1);
+        Pump(()=>clip.Picture!.Width>600);
+        foreach(var corner in new Point[]{new(2,2),new(1021,2),new(2,597),new(1021,597)}){var c=At(corner.X,corner.Y);Check(Red(c)||Blue(c));}
+        Check(clip.Picture!.Width==640);
+        Tap(500,300);Check(view.Viewing&&!clip.Sound);
+        Pump(()=>!view.Viewing);Check(!view.Viewing&&view.ViewProgress==0);
+        // The photo, with pictures of the animation on the way and the time one step takes.
+        Tap(400,200);Check(view.Viewing);
+        double before=0;int steps=0;bool rising=true;
+        var cost=new System.Diagnostics.Stopwatch();
+        for(int n=0;view.ViewProgress<1;n++){
+            double now=view.ViewProgress;rising&=now>=before;before=now;
+            cost.Start();using(var bmp=Shot())cost.Stop();
+            steps++;Application.DoEvents();
+        }
+        Check(rising&&steps>=8);
+        File.WriteAllText(Path.Combine(dir,"viewer.txt"),$"{steps} steps, {cost.Elapsed.TotalMilliseconds/steps:0.0} ms each");
+        Shot("view-full").Dispose();
+        // A second tap during the animation turns back from the same size.
+        Tap(500,300);Pump(()=>view.ViewProgress<.7);Shot("view-shrink").Dispose();
+        double mid=view.ViewProgress;Tap(500,300);Check(Math.Abs(view.ViewProgress-mid)<.12&&view.Viewing);
+        Pump(()=>view.ViewProgress>=1);
+        // Swiping the large photo does not change the profile.
+        var from=form.PointToScreen(new Point(800,300));
+        form.HandleContact(582,7,8192,from);form.HandleContact(581,7,8192,form.PointToScreen(new Point(300,300)));form.HandleContact(583,7,8192,form.PointToScreen(new Point(300,300)));
+        Check(view.Current==0);Pump(()=>!view.Viewing);Check(!view.Viewing);
+        // Show the whole photo instead of filling the panel.
+        view.Data.Layout[Frame]=view.Data.Layout[Frame] with{Plain=true};
+        Tap(400,200);Pump(()=>view.ViewProgress>=1);using(var bmp=Shot("view-whole"))Check(bmp.GetPixel(20,300).ToArgb()==Art.Night.ToArgb());
+        view.CancelGesture();Check(!view.Viewing);
+        // Crop and rotation in the frame, the touch view and the PC dialog.
+        view.Data.Layout[Frame]=view.Data.Layout[Frame] with{Plain=false,Angle=100,Zoom=160,PanX=400,PanY=-700};
+        Check(Deck.Decode(view.Data.Encode()).Layout[Frame]==view.Data.Layout[Frame]);
+        Shot("view-cropped").Dispose();
+        using(var art=FrameArt.Open(still))using(var dialog=new Editor.PhotoEditor(view.Data.Layout[Frame],art,view.widgets.DefaultPhoto)){
+            static void Prepare(Control root){_=root.Handle;foreach(Control child in root.Controls)Prepare(child);}
+            Prepare(dialog);
+            Check(dialog.Result==view.Data.Layout[Frame]);
+            var canvas=dialog.Controls.Cast<Control>().Single(c=>c.AccessibleName=="사진 위치");
+            void Mouse(string name,int x,int y,int wheel=0)=>canvas.GetType().GetMethod(name,System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(canvas,[new HandledMouseEventArgs(wheel==0?MouseButtons.Left:MouseButtons.None,1,x,y,wheel)]);
+            dialog.Change(dialog.Result with{Angle=90,Zoom=100,PanX=0,PanY=0});
+            // Turned a quarter, the free side of the photo runs up and down the screen.
+            Mouse("OnMouseDown",360,200);Mouse("OnMouseMove",360,230);
+            Check(dialog.Result is {PanX:>0,PanY:0});
+            Mouse("OnMouseMove",360,2000);Check(dialog.Result.PanX==1000);
+            Mouse("OnMouseWheel",360,200,120);Check(dialog.Result.Zoom==110);
+            for(int k=0;k<4;k++)dialog.Rotate(90);Check(dialog.Result.Angle==90);
+            dialog.Change(dialog.Result with{Angle=345,Zoom=130,PanX=-200});
+            using var bmp=new Bitmap(dialog.Width,dialog.Height);dialog.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"view-dialog.png"));
+        }
+        // A video on a profile that is not shown stops.
+        view.Editing=true;editor.TogglePin(Frame+1);view.Current=1;editor.Sync();Shot().Dispose();
+        Pump(()=>!clip.Playing,1500);Check(!clip.Playing);
+        view.Current=0;editor.Sync();Pump(()=>clip.Playing,1500);Check(clip.Playing);
+        editor.SelectPart(Frame);
+        using(var bmp=new Bitmap(editor.Width,editor.Height)){
+            static void Prepare(Control root){_=root.Handle;foreach(Control child in root.Controls)Prepare(child);}
+            Prepare(editor);editor.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"view-editor.png"));
+        }
+        view.Dispose();
     }
 }
