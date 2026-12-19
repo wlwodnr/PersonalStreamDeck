@@ -34,7 +34,7 @@ partial class Editor {
         fill=Btn(widgetBox,"배경",16,72,112,()=>PickColor(item.Background,hex=>UpdatePart(item with{Fill=hex,Plain=id==0})));
         ink=Btn(widgetBox,"글자",138,72,112,()=>PickColor(item.Text,hex=>UpdatePart(item with{Ink=hex})));
         accent=Btn(widgetBox,"강조색",16,118,112,()=>PickColor(item.Highlight,hex=>UpdatePart(item with{Accent=hex})));
-        picture=Btn(widgetBox,"",16,118,112,ImportPhoto);
+        picture=Btn(widgetBox,"",16,118,112,()=>ChoosePhoto(picture,0,picture.Height));
         design=Btn(widgetBox,"",138,118,112,()=>UpdatePart(item with{Design=(item.Design+1)%3}));
         plain=Put(widgetBox,new Toggle(),16,162,238,32);
         plain.CheckedChanged+=(_,_)=>{if(!loading)UpdatePart(item with{Plain=plain.Checked});};
@@ -149,7 +149,7 @@ partial class Editor {
             Field(3,r.Height/PanelLayout.H,min.Height/PanelLayout.H,PanelLayout.Rows-y);
             Field(4,item.Radius,0,48);Field(5,item.FontPercent,75,115);
             timerBox.Visible=id==PanelLayout.Focus;Field(6,item.Work,1,180);Field(7,item.Rest,1,60);
-            picture.Visible=id==0||frame;picture.Text=frame?"사진 · 영상":"사진 선택";
+            picture.Visible=id==0||frame;picture.Text=frame?"사진 · 영상 ▾":"사진 선택";
             adjust.Visible=frame||ClockPhoto;
             accent.Visible=!picture.Visible;
             design.Visible=PanelLayout.Optional(id);design.Text=Widgets.Styles(id)[item.Design];
@@ -168,7 +168,7 @@ partial class Editor {
             button?"핀 표시가 있는 칸은 옆으로 넘겨도 그대로 있어요. 오른쪽 위 스위치나 마우스 오른쪽 버튼으로 바꿀 수 있어요.":
             frame&&FrameArt.Original(item.Asset)?display.widgets.Missing(id)?"원본 영상을 열 수 없어요. 파일을 옮겼다면 사진 · 영상에서 다시 선택하세요.":
                 "영상은 원본 파일에서 바로 재생해요. 파일을 옮기거나 이름을 바꾸거나 지우면 나오지 않아요.":
-            frame?"사진 · 영상을 눌러 파일을 고르고, 위치 · 회전 조절에서 칸에 보일 부분을 맞추세요. 터치 화면에서 누르면 잘리지 않은 전체가 크게 보이고 영상은 소리도 나와요.":
+            frame?"사진 · 영상에서 파일이나 넣었던 사진을 고르고, 위치 · 회전 조절에서 칸에 보일 부분을 맞추세요. 터치 화면에서 누르면 전체가 크게 보이고 영상은 소리도 나와요.":
             id==PanelLayout.Focus?"사용 모드에서 누르면 시작하고 다시 누르면 멈춰요. 길게 누르면 시작 전에는 시간을 바꾸고, 시작한 뒤에는 처음으로 되돌려요.":
             id==PanelLayout.Mixer?"사용 모드에서 막대를 밀어 앱 음량을 바꾸고, 앱 이름을 누르면 그 앱만 음소거해요.":
             id==PanelLayout.Balance?"패널에서 누를 때마다 CPU, GPU, RAM 순서로 바뀌어요. 디자인 버튼으로 처음 보일 항목을 골라요.":

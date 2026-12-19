@@ -214,7 +214,7 @@ partial class Editor {
             CancelDrag();
             if(host.key is {Action:1})host.PickApp();
             else if(host.key!=null)host.caption.Focus();
-            else if(PanelLayout.Repeatable(host.id))host.ImportPhoto();
+            else if(PanelLayout.Repeatable(host.id))host.ChoosePhoto(this,e.X,e.Y);
         }
         protected override void OnMouseMove(MouseEventArgs e){
             var p=PointOnPanel(e.Location);

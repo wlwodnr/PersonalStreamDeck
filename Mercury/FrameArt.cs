@@ -50,6 +50,11 @@ sealed class FrameArt:IDisposable {
         if(!File.Exists(path))File.WriteAllBytes(path,data);
         return name;
     }
+    internal static FileInfo[] Library(){
+        var folder=new DirectoryInfo(Folder);
+        if(!folder.Exists)return [];
+        return folder.GetFiles().Where(f=>f.Extension is ".img" or ".gif"&&f.Name.Length==68).OrderByDescending(f=>f.LastWriteTimeUtc).ToArray();
+    }
     // Videos can be huge, so they play from where they are. The frame keeps the path instead of a copy.
     static string ImportVideo(string file){
         file=Path.GetFullPath(file);

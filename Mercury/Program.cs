@@ -930,6 +930,20 @@ static class Program {
             dialog.Change(dialog.Result with{Angle=345,Zoom=130,PanX=-200});
             using var bmp=new Bitmap(dialog.Width,dialog.Height);dialog.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"view-dialog.png"));
         }
+        // Photos and GIFs that were added before can be picked again. Videos and damaged files cannot.
+        string damaged=Path.Combine(frames,new string('B',64)+".img");File.WriteAllText(damaged,"not a photo");
+        File.SetLastWriteTimeUtc(Path.Combine(frames,still),DateTime.UtcNow.AddHours(1));
+        var library=FrameArt.Library();
+        Check(library[0].Name==still&&library.Any(f=>f.FullName==damaged)&&library.All(f=>!VideoClip.IsVideo(f.Name)));
+        using(var dialog=new Editor.PhotoLibrary(still)){
+            Check(dialog.Picked==still);
+            dialog.StartPosition=FormStartPosition.Manual;dialog.Location=new(-4000,-4000);dialog.Show();
+            Pump(()=>dialog.Loaded==library.Length);Check(dialog.Loaded==library.Length);
+            dialog.Select(Array.FindIndex(library,f=>f.FullName==damaged));Check(dialog.Picked==null);
+            dialog.Select(0);Check(dialog.Picked==still);
+            using var bmp=new Bitmap(dialog.Width,dialog.Height);dialog.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"photo-library.png"));
+        }
+        File.Delete(damaged);
         // A video on a profile that is not shown stops.
         view.Editing=true;editor.TogglePin(Frame+1);view.Current=1;editor.Sync();Shot().Dispose();
         Pump(()=>!clip.Playing,1500);Check(!clip.Playing);
