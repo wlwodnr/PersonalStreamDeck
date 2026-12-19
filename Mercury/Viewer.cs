@@ -68,6 +68,7 @@ sealed partial class Widgets {
     internal Func<int,Rectangle> FrameArea=_=>Rectangle.Empty;
     internal Image DefaultPhoto=>background;
     internal FrameArt? Photo(int id)=>photos.TryGetValue(id,out var entry)?entry.Image:null;
+    internal bool Missing(int id)=>photos.TryGetValue(id,out var entry)&&entry.Image is null or {Failed:true};
     internal bool CanView(int id,Part part)=>part.Asset==""||Photo(id)?.Picture!=null;
     internal void View(int id,Part? part,bool sound){
         if(Photo(id) is not FrameArt art)return;

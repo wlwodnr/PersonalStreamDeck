@@ -826,7 +826,26 @@ static class Program {
         bool refused=false;try{FrameArt.Import(broken);}catch(InvalidDataException){refused=true;}
         Check(refused);
         string still=FrameArt.Import(photo),video=FrameArt.Import(movie);
-        Check(video.EndsWith(".mp4")&&FrameArt.Import(movie)==video);
+        string frames=Path.Combine(Deck.Folder,"Frames");
+        Check(video==movie&&Directory.GetFiles(frames).All(f=>!VideoClip.IsVideo(f)));
+        // Videos copied by earlier versions still open. A missing original is reported.
+        string old=new string('A',64)+".mp4";File.Copy(movie,Path.Combine(frames,old),true);
+        using(FrameArt.Open(old)){}
+        File.Delete(Path.Combine(frames,old));
+        bool gone=false;try{FrameArt.Open(Path.Combine(dir,"gone.mp4"));}catch(FileNotFoundException){gone=true;}
+        Check(gone);
+        // Larger than 1 GB, with a name that needs care in an address. The padding is a valid, empty MP4 box.
+        string big=Path.Combine(dir,"큰 영상 #1 100% & a+b.mp4");File.Copy(movie,big,true);
+        try{
+            using(var file=File.Open(big,FileMode.Open)){
+                long end=file.Length,size=1300L*1024*1024;file.Position=end;
+                byte[] head=[0,0,0,1,(byte)'f',(byte)'r',(byte)'e',(byte)'e',..BitConverter.GetBytes(size).Reverse()];
+                file.Write(head);file.SetLength(end+size);
+            }
+            var took=System.Diagnostics.Stopwatch.StartNew();
+            Check(FrameArt.Import(big)==big&&new FileInfo(big).Length>1024L*1024*1024&&took.Elapsed.TotalSeconds<5);
+            Check(Deck.Decode(new Deck{Layout=[..new Deck().Layout.Select((x,i)=>i==Frame?x with{Asset=big}:x)]}.Encode()).Layout[Frame].Asset==big);
+        }finally{File.Delete(big);}
 
         var deck=new Deck();
         deck.Layout[Frame]=deck.Layout[Frame] with{Hidden=false,Area=PanelLayout.Cells(3,1,2,2),Asset=still};

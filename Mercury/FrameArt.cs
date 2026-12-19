@@ -50,21 +50,17 @@ sealed class FrameArt:IDisposable {
         if(!File.Exists(path))File.WriteAllBytes(path,data);
         return name;
     }
+    // Videos can be huge, so they play from where they are. The frame keeps the path instead of a copy.
     static string ImportVideo(string file){
-        if(new FileInfo(file).Length>1024L*1024*1024)throw new InvalidDataException("1 GB 이하의 영상을 선택하세요.");
-        if(!Task.Run(()=>VideoClip.Playable(Path.GetFullPath(file))).GetAwaiter().GetResult())
+        file=Path.GetFullPath(file);
+        if(!Task.Run(()=>VideoClip.Playable(file)).GetAwaiter().GetResult())
             throw new InvalidDataException("이 영상은 Windows에서 재생할 수 없어요. MP4(H.264) 영상으로 바꿔서 다시 선택해 주세요.");
-        string name;
-        using(var input=File.OpenRead(file))name=Convert.ToHexString(SHA256.HashData(input))+Path.GetExtension(file).ToLowerInvariant();
-        Directory.CreateDirectory(Folder);
-        string path=Path.Combine(Folder,name);
-        if(!File.Exists(path)){
-            // An interrupted copy must not look like a finished one.
-            File.Copy(file,path+".tmp",true);File.Move(path+".tmp",path);
-        }
-        return name;
+        return file;
     }
+    internal static bool Original(string asset)=>VideoClip.IsVideo(asset)&&Path.IsPathFullyQualified(asset);
     public static FrameArt Open(string name){
+        if(Original(name))return File.Exists(name)?new FrameArt(new VideoClip(name)):throw new FileNotFoundException(name);
+        // Earlier versions copied videos into the folder as well. Those copies still play.
         bool video=name.Length>64&&VideoClip.IsVideo(name[64..]);
         if(name.Length<68||!name[..64].All(Uri.IsHexDigit)||!video&&name[64..] is not (".gif" or ".img")||video&&name.LastIndexOf('.')!=64)throw new InvalidDataException();
         string path=Path.Combine(Folder,name);
