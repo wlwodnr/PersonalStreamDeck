@@ -214,6 +214,25 @@ static class Program {
         Click(editor,"실행 취소");
         // Delete, add, copy and paste buttons of one profile without touching the others.
         string plainDeck=view.Data.Encode();
+        // The Delete key removes the selected item once. In a text field it belongs to the text.
+        bool Delete(Control focus,long state=0){
+            var key=Message.Create(focus.Handle,0x100,(IntPtr)(int)Keys.Delete,(IntPtr)state);
+            object[] call=[key,Keys.Delete];
+            return (bool)typeof(Editor).GetMethod("ProcessCmdKey",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(editor,call)!;
+        }
+        editor.SelectPart(First);
+        Check(!Delete(caption)&&view.Data.Encode()==plainDeck);
+        Check(Delete(area,1L<<30)&&view.Data.Encode()==plainDeck);
+        Check(Delete(area)&&editor.Parts[First].Hidden);
+        string once=view.Data.Encode();
+        Delete(area);Check(view.Data.Encode()==once);
+        Click(editor,"실행 취소");Check(view.Data.Encode()==plainDeck);
+        editor.SelectPart(PanelLayout.Clock);Delete(area);Check(editor.Parts[PanelLayout.Clock].Hidden);
+        Delete(area);Check(editor.Parts[PanelLayout.Clock].Hidden);
+        Click(editor,"실행 취소");Check(view.Data.Encode()==plainDeck);
+        editor.SelectPart(PanelLayout.Profiles);Delete(area);Check(view.Data.Encode()==plainDeck);
+        editor.SelectPart(First);
+        Pointer(area,"Down",Center(3,1));Delete(area);Check(view.Data.Encode()==plainDeck);Pointer(area,"Up",Center(3,1));
         Click(editor,"버튼 삭제");
         Check(view.Data.Profiles[0].Tiles[0].Empty&&editor.Parts[First].Hidden&&!view.Data.Profiles[1].Tiles[0].Empty);
         editor.AddProfileButton();

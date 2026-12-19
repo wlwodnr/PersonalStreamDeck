@@ -171,7 +171,7 @@ partial class Editor {
             id==PanelLayout.Mixer?"사용 모드에서 막대를 밀어 앱 음량을 바꾸고, 앱 이름을 누르면 그 앱만 음소거해요.":
             id==PanelLayout.Balance?"패널에서 누를 때마다 CPU, GPU, RAM 순서로 바뀌어요. 디자인 버튼으로 처음 보일 항목을 골라요.":
             id==PanelLayout.Dusk?"해와 하늘빛이 시간에 따라 달라져요. 배경은 앞쪽 능선의 색이고 강조색은 뒤쪽 능선에 섞여요.":
-            "버튼과 위젯을 끌어서 옮기세요. 위젯 크기는 오른쪽 아래 점으로 바꿀 수 있어요."),error!=null);
+            "버튼과 위젯을 끌어서 옮기세요. 위젯 크기는 오른쪽 아래 점으로 바꾸고, Delete 키로 지울 수 있어요."),error!=null);
         library.Invalidate();canvas.Invalidate();display.Window.Invalidate();
     }
 

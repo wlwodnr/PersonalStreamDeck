@@ -13,7 +13,7 @@ partial class Editor {
     void Note(string text,bool warn=false){
         hint.ForeColor=warn?Art.Warn:Art.Soft;hint.Text=text;
     }
-    internal void SelectPart(int n){id=n;typing=null;display.Draft=null;RefreshPreview();}
+    internal void SelectPart(int n){id=n;spent=-1;typing=null;display.Draft=null;RefreshPreview();}
     // Invalid layouts are never stored, so the deck can be saved at any time.
     bool Set(Part[] parts,Control? field=null){
         if(parts.SequenceEqual(Parts)){display.Draft=null;RefreshPreview(field);return true;}
@@ -65,6 +65,23 @@ partial class Editor {
         else if(!item.Hidden)UpdatePart(PanelLayout.Repeatable(n)?PanelLayout.Defaults[n]:item with{Hidden=true});
         else if(PanelLayout.FreeArea(Parts,n) is Rectangle area)UpdatePart(item with{Hidden=false,Area=area});
         else Note("빈 공간이 부족해요. 다른 위젯을 줄이거나 옮긴 뒤 다시 추가하세요.",true);
+    }
+    // Deleting moves the selection to another item. That one is only deleted after it has been picked.
+    int spent=-1;
+    protected override bool ProcessCmdKey(ref Message msg,Keys keys){
+        // In a text field the key edits the text, and shortcut fields record it.
+        if(keys!=Keys.Delete||tour!=null||Control.FromHandle(msg.HWnd) is TextBoxBase)return base.ProcessCmdKey(ref msg,keys);
+        // A key that is held down repeats.
+        bool repeated=(msg.LParam.ToInt64()&1L<<30)!=0;
+        if(!repeated&&!canvas.Dragging&&!library.Dragging)DeleteSelected();
+        return true;
+    }
+    void DeleteSelected(){
+        if(id==spent||item.Hidden){Note("지울 항목을 먼저 선택하세요.",true);return;}
+        if(id<PanelLayout.Buttons&&!PanelLayout.Optional(id)){Note("프로필 표시줄은 지울 수 없어요.",true);return;}
+        string name=display.PartName(id,Parts);
+        ToggleWidget(id);spent=id;
+        Note($"{name} 항목을 지웠어요. 실행 취소를 누르면 되돌아와요.");
     }
     void AddButton(int n,Tile tile){
         if(n<0){Note("이 프로필의 버튼 24개를 모두 사용했어요. 고정 버튼을 추가하거나 쓰지 않는 버튼을 삭제하세요.",true);return;}
@@ -147,6 +164,7 @@ partial class Editor {
     sealed class Surface:Control {
         readonly Editor host;
         Part[]? start;
+        internal bool Dragging=>start!=null;
         Point origin;
         bool scale;
         public Surface(Editor editor){host=editor;DoubleBuffered=true;BackColor=Art.Night;AccessibleName="화면 미리보기";}
@@ -178,7 +196,7 @@ partial class Editor {
                     host.SelectPart(n);
                     host.OpenMenu(this,e.X,e.Y,ToolStripDropDownDirection.Default,[
                         (host.display.Pinned(n)?"고정 해제  ·  이 프로필에만 두기":"모든 프로필에 고정",()=>host.TogglePin(n)),
-                        ("삭제",()=>host.ToggleWidget(n))]);
+                        ("삭제  ·  Delete 키",()=>host.ToggleWidget(n))]);
                 }
                 return;
             }

@@ -8,6 +8,7 @@ partial class Editor {
         // These entries add a new item each time instead of moving the existing one.
         static bool Repeats(int id)=>PanelLayout.Repeatable(id)||id==PanelLayout.Buttons;
         int hover=-1,pressed=-1,previous;
+        internal bool Dragging=>original!=null;
         Point anchor;
         Part[]? original;
         bool dragging,valid;
