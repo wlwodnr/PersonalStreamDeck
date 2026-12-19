@@ -4,7 +4,17 @@ using Windows.Graphics.Imaging;
 
 static class PictureLoader {
     public static bool IsAvif(string file)=>Path.GetExtension(file).Equals(".avif",StringComparison.OrdinalIgnoreCase);
-    public static Image Load(string file)=>IsAvif(file)?Decode(File.ReadAllBytes(file)):Image.FromFile(file);
+    public static Image Load(string file)=>IsAvif(file)?Decode(File.ReadAllBytes(file)):Upright(Image.FromFile(file));
+    // Phones store photos sideways with a note about how to turn them.
+    public static Image Upright(Image image){
+        if(!image.PropertyIdList.Contains(0x112))return image;
+        var turn=image.GetPropertyItem(0x112)?.Value is {Length:>0} value?value[0] switch{
+            2=>RotateFlipType.RotateNoneFlipX,3=>RotateFlipType.Rotate180FlipNone,4=>RotateFlipType.Rotate180FlipX,5=>RotateFlipType.Rotate90FlipX,
+            6=>RotateFlipType.Rotate90FlipNone,7=>RotateFlipType.Rotate270FlipX,8=>RotateFlipType.Rotate270FlipNone,_=>RotateFlipType.RotateNoneFlipNone
+        }:RotateFlipType.RotateNoneFlipNone;
+        if(turn!=RotateFlipType.RotateNoneFlipNone){image.RotateFlip(turn);image.RemovePropertyItem(0x112);}
+        return image;
+    }
     public static bool IsAvif(ReadOnlySpan<byte> bytes)=>bytes.Length>=12&&bytes[4..8].SequenceEqual("ftyp"u8)&&
         (bytes[8..12].SequenceEqual("avif"u8)||bytes[8..12].SequenceEqual("avis"u8));
     public static Bitmap Decode(byte[] data){

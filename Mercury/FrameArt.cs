@@ -23,6 +23,7 @@ sealed class FrameArt:IDisposable {
                 long delay=times!=null&&times.Length>=4*(i+1)?BitConverter.ToUInt32(times,4*i)*10L:100;
                 ends[i]=(i==0?0:ends[i-1])+(delay<20?100:delay);
             }
+            if(count==1)PictureLoader.Upright(image);
         }catch{image.Dispose();bytes.Dispose();throw;}
     }
     static byte[] Read(string file){
