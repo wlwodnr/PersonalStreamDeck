@@ -87,7 +87,6 @@ static class PanelLayout {
             for(int j=0;j<i;j++)if(!parts[j].Hidden&&r.IntersectsWith(parts[j].Area))
                 return $"{Name(j)} · {Name(i)} 영역이 겹쳐요.";
         }
-        if(FreeCount(parts)==0)return "버튼을 놓을 공간이 없어요.";
         return null;
     }
     public static string Label(int i)=>i<Buttons?Names[i]:$"버튼 {i-Buttons+1}";

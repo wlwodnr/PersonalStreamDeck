@@ -283,6 +283,22 @@ static class Program {
         view.FitButtons(withButton);PanelLayout.Store(view.Data,0,withButton);editor.Sync();
         Check(view.Pinned(pinned)&&!At(1,pinned).Hidden);
         Restore(filled);
+        // Widgets may fill the whole panel. The buttons stay stored and return once there is room.
+        Part[] full=[..editor.Parts];int made=0;
+        for(int k=0;k<PanelLayout.Cols*PanelLayout.Rows;k++){
+            var spot=PanelLayout.Cell(k);
+            if(full.Take(PanelLayout.Buttons).Any(x=>!x.Hidden&&x.Area.IntersectsWith(spot)))continue;
+            int slot=view.Allocate(full,PanelLayout.Frame);full[slot]=PanelLayout.Defaults[slot] with{Area=spot,Hidden=false};made++;
+        }
+        view.FitButtons(full);
+        Check(made>0&&PanelLayout.FreeCount(full)==0&&full.Skip(PanelLayout.Buttons).All(x=>x.Hidden)&&view.LayoutError(full)==null);
+        var tilesBefore=view.Data.Profiles[0].Tiles.Select(t=>t with{}).ToArray();
+        PanelLayout.Store(view.Data,0,full);editor.Sync();
+        Check(view.Data.Profiles[0].Tiles.SequenceEqual(tilesBefore)&&Deck.Decode(view.Data.Encode()).Encode()==view.Data.Encode());
+        Check(At(1,PanelLayout.Buttons).Hidden==false&&Enumerable.Range(0,PanelLayout.Buttons).All(i=>!PanelLayout.Repeatable(i)||At(1,i).Hidden));
+        using(var bmp=new Bitmap(editor.Width,editor.Height)){editor.DrawToBitmap(bmp,new(0,0,bmp.Width,bmp.Height));bmp.Save(Path.Combine(dir,"full-panel.png"));}
+        editor.AddProfileButton();Check(view.Compose().Skip(PanelLayout.Buttons).All(x=>x.Hidden));
+        Restore(filled);
         Restore(filled);Click(editor,"작업");
         // The media widget is pinned, so it cannot move over another profile's own clock.
         var mediaArea=editor.Parts[1].Area;
